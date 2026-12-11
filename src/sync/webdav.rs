@@ -48,10 +48,15 @@ impl WebdavClient {
         }
     }
 
-    /// 拼接完整 URL：base_url + 相对路径
+    /// 拼接完整 URL：base_url + 相对路径，并对非 ASCII 字符与空格做百分号编码以兼容含中文的 WebDAV 目录
     fn url(&self, rel: &str) -> String {
         let rel = rel.trim_start_matches('/');
-        format!("{}/{}", self.base_url, rel)
+        let raw = if rel.is_empty() {
+            format!("{}/", self.base_url)
+        } else {
+            format!("{}/{}", self.base_url, rel)
+        };
+        percent_encode_non_ascii(&raw)
     }
 
     /// 发送无 body 请求
@@ -168,8 +173,12 @@ impl WebdavClient {
             .read_to_string(&mut xml)
             .map_err(|e| format!("读取响应失败: {e}"))?;
         let resources = parse_propfind(&xml, &self.base_url);
-        // 去掉第一个（自身）
-        Ok(resources.into_iter().skip(1).collect())
+        // 按规范化相对路径过滤掉当前目录自身，避免服务端返回顺序变化时误删首条子文件
+        let self_rel = rel.trim_matches('/');
+        Ok(resources
+            .into_iter()
+            .filter(|r| r.href.trim_matches('/') != self_rel)
+            .collect())
     }
 }
 
@@ -320,10 +329,26 @@ fn split_all(xml: &str, open: &str, close: &str) -> Vec<String> {
     result
 }
 
-/// 简单 URL 解码（处理 %xx）
+/// 对 URI 中的非 ASCII 字节和空格做百分号编码（保留已有的 %xx 与 URI 分隔符）
+fn percent_encode_non_ascii(uri: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(uri.len());
+    for &b in uri.as_bytes() {
+        if b > 0x7f || b == b' ' {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        } else {
+            out.push(b as char);
+        }
+    }
+    out
+}
+
+/// URL 解码（将 %xx 还原为字节序列后按 UTF-8 解码，支持中文路径）
 fn urldecode(s: &str) -> String {
-    let mut result = String::with_capacity(s.len());
     let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
@@ -331,15 +356,15 @@ fn urldecode(s: &str) -> String {
                 std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""),
                 16,
             ) {
-                result.push(b as char);
+                out.push(b);
                 i += 3;
                 continue;
             }
         }
-        result.push(bytes[i] as char);
+        out.push(bytes[i]);
         i += 1;
     }
-    result
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -356,10 +381,14 @@ mod tests {
     }
 
     #[test]
-    fn urldecode_basic() {
+    fn urldecode_supports_utf8_chinese_paths() {
         assert_eq!(urldecode("abc"), "abc");
         assert_eq!(urldecode("a%2Fb"), "a/b");
         assert_eq!(urldecode("%20"), " ");
+        assert_eq!(
+            urldecode("/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/CCopy"),
+            "/dav/我的坚果云/CCopy"
+        );
     }
 
     #[test]

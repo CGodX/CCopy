@@ -141,7 +141,7 @@ fn main() {
     // 解码成 slint::Image 必须在主线程（slint::Image 非 Send）。
     // 单工作线程限制解码并发；批次号使重载前的任务永久失效。
     let thumb_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let (thumb_tx, thumb_rx) = mpsc::sync_channel::<(u64, i32, String)>(16);
+    let (thumb_tx, thumb_rx) = mpsc::channel::<(u64, i32, String)>();
     let (thumb_job_tx, thumb_job_rx) = mpsc::channel::<(u64, Vec<(i32, String)>)>();
     {
         let generation = thumb_generation.clone();
@@ -166,6 +166,7 @@ fn main() {
     let thumb_rx = Rc::new(RefCell::new(thumb_rx));
     let history_model_for_thumb = history_model.clone();
     let app_weak_for_thumb = app.as_weak();
+    let thumb_job_tx_for_timer = thumb_job_tx.clone();
     let thumb_timer = Timer::default();
     {
         let thumb_rx = thumb_rx.clone();
@@ -173,25 +174,35 @@ fn main() {
         let app_weak_for_thumb = app_weak_for_thumb.clone();
         let generation = thumb_generation.clone();
         let last_view = Cell::new(None);
+        // 记录当前批次已派发过补全的缺失缩略图 id，防止文件缺失时每 50ms 重复入队
+        let requested_repairs: RefCell<(u64, std::collections::HashSet<i32>)> =
+            RefCell::new((0, std::collections::HashSet::new()));
         thumb_timer.start(TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
             let batch = generation.load(std::sync::atomic::Ordering::SeqCst);
             let mut changed = false;
-            while let Ok((ready_batch, _, _)) = thumb_rx.borrow().try_recv() {
-                changed |= ready_batch == batch;
+            while let Ok((ready_batch, ready_id, _)) = thumb_rx.borrow().try_recv() {
+                if ready_batch == batch {
+                    changed = true;
+                    let mut rep = requested_repairs.borrow_mut();
+                    if rep.0 == batch {
+                        rep.1.remove(&ready_id);
+                    }
+                }
             }
             let Some(app) = app_weak_for_thumb.upgrade() else { return };
             let model = app.get_history();
             let visible = app.window().is_visible();
-            let top = -app.get_viewport_y();
-            let height = app.get_visible_height();
+            let top = (-app.get_viewport_y()).max(0.0);
+            let height = app.get_visible_height().max(0.0);
             let view = (top.to_bits(), height.to_bits(), model.row_count(), batch, visible);
             if !changed && last_view.get() == Some(view) {
                 return;
             }
             last_view.set(Some(view));
             let data_dir = crate::storage::data_dir();
-            let mut y = 0.0;
-            // 只保留可视区域及上下各一屏的图片；滚出后释放 model 对图片的引用。
+            let mut y = 0.0_f32;
+            let mut repair_jobs = Vec::new();
+            // 只保留可视区域及上下各一屏的图片；滚出或隐藏面板后释放 model 对图片的引用。
             for idx in 0..model.row_count() {
                 let Some(mut row) = model.row_data(idx) else { continue };
                 let row_height = if row.has_thumbnail { 150.0 } else { 85.0 };
@@ -205,12 +216,26 @@ fn main() {
                     }
                 } else if row.thumbnail.size().width == 0 {
                     if let Some(path) = thumbnail_path(&data_dir, row.blob_path.as_str()) {
-                        if let Ok(img) = slint::Image::load_from_path(&path) {
-                            row.thumbnail = img;
-                            history_model_for_thumb.set_row_data(idx, row);
+                        if path.exists() {
+                            if let Ok(img) = slint::Image::load_from_path(&path) {
+                                row.thumbnail = img;
+                                history_model_for_thumb.set_row_data(idx, row);
+                            }
+                        } else if !row.blob_path.is_empty() {
+                            let mut rep = requested_repairs.borrow_mut();
+                            if rep.0 != batch {
+                                rep.0 = batch;
+                                rep.1.clear();
+                            }
+                            if rep.1.insert(row.id) {
+                                repair_jobs.push((row.id, row.blob_path.to_string()));
+                            }
                         }
                     }
                 }
+            }
+            if !repair_jobs.is_empty() {
+                let _ = thumb_job_tx_for_timer.send((batch, repair_jobs));
             }
         });
     }
@@ -245,7 +270,7 @@ fn main() {
 let sync_coordinator: Rc<RefCell<Option<sync::SharedCoordinator>>> =
     Rc::new(RefCell::new(sync::build_coordinator(sync::config::SyncConfig::load(&storage))));
 
-let ignore_next_clipboard_change = Rc::new(Cell::new(false));
+let clipboard_self_guard = crate::clipboard_history::ClipboardSelfGuard::new();
 let paste_target = Rc::new(Cell::new(None));
 // 面板最近一次显示时间，用于失焦自动隐藏的延迟判断
 let last_shown = Rc::new(Cell::new(None::<Instant>));
@@ -260,32 +285,91 @@ fn reset_selected_id(app: &MainWindow, selected_id: &Cell<i32>, _storage: &Stora
 
 reset_selected_id(&app, &selected_id, &storage.borrow());
 
-// 重载历史第一页：重置分页状态，按当前 query/category 查询并填充 model
-let reload_history: Rc<dyn Fn()> = Rc::new({
+// 重载历史（支持「重置回第一页」与「保留当前已加载页数及滚动位置」两种模式）
+let reload_history_with_mode: Rc<dyn Fn(bool)> = Rc::new({
     let storage = storage.clone();
     let history_model = history_model.clone();
     let loaded_count = loaded_count.clone();
     let has_more = has_more.clone();
     let current_query = current_query.clone();
     let current_category = current_category.clone();
+    let selected_id = selected_id.clone();
     let load_thumbs = load_thumbnails_fn.clone();
     let app_weak = app.as_weak();
-    move || {
+    move |preserve_view: bool| {
         let query = current_query.borrow().clone();
         let category = current_category.borrow().clone();
+        let app_opt = app_weak.upgrade();
+        let keep_pages = preserve_view
+            && app_opt
+                .as_ref()
+                .map(|a| a.window().is_visible())
+                .unwrap_or(false);
+        let target_limit = if keep_pages {
+            loaded_count.get().max(PAGE_SIZE)
+        } else {
+            PAGE_SIZE
+        };
         if let Ok(items) = storage
             .borrow()
-            .query_items(&query, &category, PAGE_SIZE, 0)
+            .query_items(&query, &category, target_limit, 0)
         {
             let pending = fill_model(&history_model, &items);
             loaded_count.set(items.len());
-            has_more.set(items.len() == PAGE_SIZE);
-            // app 仍存活才回填缩略图
-            if app_weak.upgrade().is_some() {
+            has_more.set(items.len() >= target_limit);
+            if let Some(app) = app_opt {
+                if !keep_pages {
+                    app.set_viewport_y(0.0);
+                } else {
+                    // 若后台删除/清理使总内容高度缩短，裁剪 viewport_y 防止悬在列表底部之外
+                    let total_h: f32 = if items.is_empty() {
+                        0.0
+                    } else {
+                        items
+                            .iter()
+                            .map(|i| {
+                                if i.kind == crate::clipboard_item::ClipboardKind::Image
+                                    && i.blob_path.is_some()
+                                {
+                                    150.0
+                                } else {
+                                    85.0
+                                }
+                            })
+                            .sum::<f32>()
+                            + (items.len().saturating_sub(1) as f32) * 8.0
+                    };
+                    let vis_h = app.get_visible_height().max(0.0);
+                    let max_scroll = (total_h - vis_h).max(0.0);
+                    let cur_vp = app.get_viewport_y();
+                    let clamped_vp = cur_vp.clamp(-max_scroll, 0.0);
+                    if (clamped_vp - cur_vp).abs() > 0.5 {
+                        app.set_viewport_y(clamped_vp);
+                    }
+                    // 若当前选中的记录仍在列表中则保持选中，否则回退首条
+                    let cur_sel = selected_id.get();
+                    if cur_sel <= 0 || !items.iter().any(|i| i.id == Some(cur_sel as i64)) {
+                        let first = items.first().and_then(|i| i.id).unwrap_or(0) as i32;
+                        selected_id.set(first);
+                        app.set_selected_id(first);
+                    }
+                }
                 load_thumbs(pending, true);
             }
         }
     }
+});
+
+// 重置回第一页的重载包装（用于打开面板、切换分类、搜索、粘贴后重置等）
+let reload_history: Rc<dyn Fn()> = Rc::new({
+    let reload_mode = reload_history_with_mode.clone();
+    move || reload_mode(false)
+});
+
+// 后台更新触发的平滑重载（面板可见时保留已滚动加载的页数与滚动条位置）
+let reload_history_preserve: Rc<dyn Fn()> = Rc::new({
+    let reload_mode = reload_history_with_mode.clone();
+    move || reload_mode(true)
 });
 
 let drag_state = Rc::new(RefCell::new(None::<drag::DragState>));
@@ -476,7 +560,7 @@ app.on_search_changed(move |query| {
     let app_weak = app.as_weak();
     let selected_category_for_confirm = selected_category.clone();
     let selected_id_for_confirm = selected_id.clone();
-    let ignore_for_confirm = ignore_next_clipboard_change.clone();
+    let guard_for_confirm = clipboard_self_guard.clone();
     let storage_for_confirm = storage.clone();
     let paste_target_for_confirm = paste_target.clone();
     let reload_for_confirm = reload_history.clone();
@@ -492,8 +576,7 @@ app.on_search_changed(move |query| {
             _ => return,
         };
 
-        if restore_clipboard_item(&item).is_ok() {
-            ignore_for_confirm.set(true);
+        if matches!(restore_clipboard_item(&item, &guard_for_confirm), Ok(true)) {
             if let Some(id) = item.id {
                 let _ = storage_for_confirm
                     .borrow_mut()
@@ -523,29 +606,50 @@ app.on_search_changed(move |query| {
     let storage_for_note = storage.clone();
     let sync_for_note = sync_coordinator.clone();
     app.on_edit_note_confirm(move |id, note_text| {
-        let note = if note_text.is_empty() {
+        let trimmed = note_text.trim();
+        let note = if trimmed.is_empty() {
             None
         } else {
             Some(note_text.to_string())
         };
-        if storage_for_note.borrow_mut().update_note(id as i64, note).is_ok() {
+        let prev_note = storage_for_note
+            .borrow()
+            .get_item(id as i64)
+            .ok()
+            .flatten()
+            .and_then(|i| i.note);
+        if prev_note == note {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_edit_note_id(-1);
+                app.invoke_focus_search();
+            }
+            return;
+        }
+        let had_previous_note = prev_note
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if storage_for_note
+            .borrow_mut()
+            .update_note(id as i64, note.clone())
+            .is_ok()
+        {
             // 只更新 model 中对应行的 note 显示，不重置分页
             let target_id = id;
+            let display_note = note.as_deref().unwrap_or("");
             for idx in 0..history_model_for_note.row_count() {
                 let row = history_model_for_note.row_data(idx).unwrap();
                 if row.id == target_id {
                     let mut new_row = row;
-                    new_row.note = SharedString::from(
-                        note_text.to_string(),
-                    );
+                    new_row.note = SharedString::from(display_note);
                     history_model_for_note.set_row_data(idx, new_row);
                     break;
                 }
             }
-            // 同步推送：备注变更生成全量快照事件
+            // 同步推送：备注变更（含清空原有备注）生成全量快照事件
             if let Some(item) = storage_for_note.borrow().get_item(id as i64).ok().flatten() {
                 if let Some(coord) = sync_for_note.borrow().as_ref() {
-                    coord.lock().unwrap().push_upsert(&item);
+                    coord.lock().unwrap().push_note_change(&item, had_previous_note);
                 }
             }
         }
@@ -592,7 +696,7 @@ app.on_search_changed(move |query| {
     let app_weak = app.as_weak();
     let selected_category_for_select = selected_category.clone();
     let selected_id_for_select = selected_id.clone();
-    let ignore_for_select = ignore_next_clipboard_change.clone();
+    let guard_for_select = clipboard_self_guard.clone();
     let storage_for_select = storage.clone();
     let paste_target_for_select = paste_target.clone();
     let reload_for_select = reload_history.clone();
@@ -606,8 +710,7 @@ app.on_search_changed(move |query| {
         };
         selected_id_for_select.set(id);
 
-        if restore_clipboard_item(&item).is_ok() {
-            ignore_for_select.set(true);
+        if matches!(restore_clipboard_item(&item, &guard_for_select), Ok(true)) {
             if let Some(item_id) = item.id {
                 let _ = storage_for_select
                     .borrow_mut()
@@ -635,7 +738,9 @@ app.on_search_changed(move |query| {
     let history_model_for_delete = history_model.clone();
     let storage_for_delete = storage.clone();
     let loaded_count_for_delete = loaded_count.clone();
+    let selected_id_for_delete = selected_id.clone();
     let sync_for_delete = sync_coordinator.clone();
+    let app_weak = app.as_weak();
     app.on_item_deleted(move |id| {
         // 删前查 hash，用于同步推送 delete 事件
         let hash_opt = storage_for_delete
@@ -645,15 +750,33 @@ app.on_search_changed(move |query| {
             .flatten()
             .map(|i| i.hash);
         let _ = storage_for_delete.borrow_mut().delete_item(id as i64);
-        // 从 model 移除对应行，不重置分页
+        // 从 model 移除对应行，不重置分页；若删除的是当前选中项则顺延选中相邻项
+        let mut removed_idx = None;
         for idx in 0..history_model_for_delete.row_count() {
             if history_model_for_delete.row_data(idx).unwrap().id == id {
                 history_model_for_delete.remove(idx);
+                removed_idx = Some(idx);
                 let cur = loaded_count_for_delete.get();
                 if cur > 0 {
                     loaded_count_for_delete.set(cur - 1);
                 }
                 break;
+            }
+        }
+        if selected_id_for_delete.get() == id {
+            let remaining = history_model_for_delete.row_count();
+            let next_id = if remaining == 0 {
+                0
+            } else {
+                let next_idx = removed_idx.unwrap_or(0).min(remaining - 1);
+                history_model_for_delete
+                    .row_data(next_idx)
+                    .map(|r| r.id)
+                    .unwrap_or(0)
+            };
+            selected_id_for_delete.set(next_id);
+            if let Some(app) = app_weak.upgrade() {
+                app.set_selected_id(next_id);
             }
         }
         // 同步推送 delete 事件
@@ -665,12 +788,11 @@ app.on_search_changed(move |query| {
     });
 
     let (tx, rx) = mpsc::channel();
-    crate::clipboard_history::start_clipboard_watcher(tx);
-    let ignore_next = ignore_next_clipboard_change.clone();
+    crate::clipboard_history::start_clipboard_watcher(tx, clipboard_self_guard.clone());
     let storage_for_cb = storage.clone();
     let max_history_for_cb = max_history.clone();
     let max_age_for_cb = max_age_days.clone();
-    let reload_for_cb = reload_history.clone();
+    let reload_for_cb = reload_history_preserve.clone();
     let sync_for_cb = sync_coordinator.clone();
     let rx = std::rc::Rc::new(std::cell::RefCell::new(rx));
     let watcher_timer = slint::Timer::default();
@@ -679,27 +801,33 @@ app.on_search_changed(move |query| {
         std::time::Duration::from_millis(100),
         move || {
             let rx = rx.borrow();
-            if let Ok(item) = rx.try_recv() {
-                if ignore_next.get() {
-                    ignore_next.set(false);
-                    return;
-                }
-                // 写入 + 清理在同一个 borrow 内完成，之后释放再 reload
-                let upserted = {
-                    let storage = storage_for_cb.borrow_mut();
-                    let id = storage.upsert_item(&item);
-                    if id.is_ok() {
-                        let _ = storage
-                            .purge_by_rule(max_history_for_cb.get(), max_age_for_cb.get());
+            let mut batch_items = Vec::new();
+            while let Ok(item) = rx.try_recv() {
+                batch_items.push(item);
+            }
+            if batch_items.is_empty() {
+                return;
+            }
+            // 批量写入 + 一次清理在同一个 borrow 内完成，之后释放再单次刷新 UI
+            let mut any_upserted = false;
+            {
+                let storage = storage_for_cb.borrow_mut();
+                for item in &batch_items {
+                    if storage.upsert_item(item).is_ok() {
+                        any_upserted = true;
                     }
-                    id
-                };
-                if upserted.is_ok() {
-                    // 刷新第一页（新条目排在最前）
-                    reload_for_cb();
-                    // 同步推送：事件入队，由推送定时器统一 flush（合并短时间多次复制）
-                    if let Some(coord) = sync_for_cb.borrow().as_ref() {
-                        coord.lock().unwrap().push_upsert(&item);
+                }
+                if any_upserted {
+                    let _ = storage.purge_by_rule(max_history_for_cb.get(), max_age_for_cb.get());
+                }
+            }
+            if any_upserted {
+                reload_for_cb();
+                if let Some(coord) = sync_for_cb.borrow().as_ref() {
+                    if let Ok(c) = coord.lock() {
+                        for item in &batch_items {
+                            c.push_upsert(item);
+                        }
                     }
                 }
             }
@@ -882,7 +1010,7 @@ app.on_search_changed(move |query| {
     {
         let sync_for_pull = sync_coordinator.clone();
         let storage_for_pull = storage.clone();
-        let reload_for_pull = reload_history.clone();
+        let reload_for_pull = reload_history_preserve.clone();
         // 待应用事件缓冲：后台线程写入，主线程消费
         let pending_events: Arc<Mutex<Option<Result<Vec<sync::event::SyncEvent>, String>>>> =
             Arc::new(Mutex::new(None));
@@ -946,16 +1074,43 @@ app.on_search_changed(move |query| {
     slint::run_event_loop_until_quit().unwrap();
 }
 
-fn restore_clipboard_item(item: &ClipboardItem) -> clipboard_rs::Result<()> {
+/// 将选中记录写回系统剪贴板。返回 Ok(true) 表示确实向剪贴板写入了数据；
+/// Ok(false) 表示条目缺少可写内容（不激活防回环守卫、也不触发粘贴）。
+fn restore_clipboard_item(
+    item: &ClipboardItem,
+    self_guard: &crate::clipboard_history::ClipboardSelfGuard,
+) -> clipboard_rs::Result<bool> {
     use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
     let clipboard = ClipboardContext::new()?;
 
+    let mut expected_hashes = vec![item.hash.clone()];
+    let mut contents: Vec<ClipboardContent> = Vec::new();
+
     match item.kind {
-        crate::clipboard_item::ClipboardKind::Text
-        | crate::clipboard_item::ClipboardKind::Html
-        | crate::clipboard_item::ClipboardKind::Rtf => {
+        crate::clipboard_item::ClipboardKind::Text => {
+            if let Some(ref text) = item.text_content.as_ref().or(item.plain_text.as_ref()) {
+                expected_hashes.push(crate::common::hash_content("text", text));
+                contents.push(ClipboardContent::Text((*text).clone()));
+            }
+        }
+        crate::clipboard_item::ClipboardKind::Html => {
+            if let Some(ref html) = item.text_content {
+                expected_hashes.push(crate::common::hash_content("html", html));
+                contents.push(ClipboardContent::Html(html.clone()));
+            }
             if let Some(ref text) = item.plain_text {
-                clipboard.set(vec![ClipboardContent::Text(text.clone())])?;
+                expected_hashes.push(crate::common::hash_content("text", text));
+                contents.push(ClipboardContent::Text(text.clone()));
+            }
+        }
+        crate::clipboard_item::ClipboardKind::Rtf => {
+            if let Some(ref rtf) = item.text_content {
+                expected_hashes.push(crate::common::hash_content("rtf", rtf));
+                contents.push(ClipboardContent::Rtf(rtf.clone()));
+            }
+            if let Some(ref text) = item.plain_text {
+                expected_hashes.push(crate::common::hash_content("text", text));
+                contents.push(ClipboardContent::Text(text.clone()));
             }
         }
         crate::clipboard_item::ClipboardKind::Image => {
@@ -964,16 +1119,37 @@ fn restore_clipboard_item(item: &ClipboardItem) -> clipboard_rs::Result<()> {
                 if let Ok(data) = std::fs::read(full_path) {
                     use clipboard_rs::common::{RustImage, RustImageData};
                     if let Ok(img) = RustImageData::from_bytes(&data) {
-                        clipboard.set(vec![clipboard_rs::ClipboardContent::Image(img)])?;
+                        if let Some(fp) = crate::clipboard_history::image_rgb_fingerprint(&img) {
+                            expected_hashes.push(fp);
+                        }
+                        contents.push(ClipboardContent::Image(img));
                     }
                 }
             }
         }
         crate::clipboard_item::ClipboardKind::Files => {
             let files: Vec<String> = item.files.iter().map(|f| f.path.clone()).collect();
-            clipboard.set(vec![ClipboardContent::Files(files)])?;
+            if !files.is_empty() {
+                expected_hashes.push(crate::common::hash_content("files", &files.join("\n")));
+                contents.push(ClipboardContent::Files(files));
+            }
         }
         _ => {}
     }
-    Ok(())
+
+    if contents.is_empty() {
+        return Ok(false);
+    }
+
+    self_guard.begin_write(expected_hashes);
+    match clipboard.set(contents) {
+        Ok(()) => {
+            self_guard.finish_write();
+            Ok(true)
+        }
+        Err(e) => {
+            self_guard.cancel_write();
+            Err(e)
+        }
+    }
 }

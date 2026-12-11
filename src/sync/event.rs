@@ -25,6 +25,8 @@ pub struct SyncItem {
     pub text_content: Option<String>,
     pub plain_text: Option<String>,
     pub blob_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     pub note: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -73,6 +75,7 @@ impl SyncEvent {
             text_content: item.text_content.clone(),
             plain_text: item.plain_text.clone(),
             blob_path: item.blob_path.clone(),
+            files: item.files.iter().map(|f| f.path.clone()).collect(),
             note: item.note.clone(),
             created_at: item.created_at,
             updated_at: item.updated_at,
@@ -124,7 +127,15 @@ impl SyncItem {
             created_at: self.created_at,
             updated_at: self.updated_at,
             last_used_at: None,
-            files: Vec::new(),
+            files: self
+                .files
+                .iter()
+                .enumerate()
+                .map(|(i, path)| crate::clipboard_item::ClipboardFile {
+                    path: path.clone(),
+                    position: i as i64,
+                })
+                .collect(),
             tags: Vec::new(),
         }
     }
@@ -144,6 +155,7 @@ mod tests {
             text_content: Some("hello".to_string()),
             plain_text: Some("hello".to_string()),
             blob_path: None,
+            files: Vec::new(),
             note: Some("备注".to_string()),
             created_at: 1000,
             updated_at: 2000,

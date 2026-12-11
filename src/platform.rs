@@ -18,15 +18,15 @@ use windows_sys::Win32::{
     System::Threading::{AttachThreadInput, GetCurrentThreadId},
     UI::{
         Input::KeyboardAndMouse::{
-            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
-            VK_V,
+            GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+            KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU, VK_SHIFT, VK_V,
         },
         WindowsAndMessaging::{
-            GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect,
-            GetWindowThreadProcessId, IsWindow, SetForegroundWindow, SetWindowLongPtrW,
-            SetWindowPos, GUITHREADINFO, GWLP_HWNDPARENT, GWL_EXSTYLE, HWND_TOPMOST,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_APPWINDOW,
-            WS_EX_TOOLWINDOW,
+            GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
+            GetWindowRect, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+            SetWindowLongPtrW, SetWindowPos, GUITHREADINFO, GWLP_HWNDPARENT, GWL_EXSTYLE,
+            HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
         },
     },
 };
@@ -44,9 +44,21 @@ pub fn open_panel_for_target(
     app: &MainWindow,
     paste_target: &std::cell::Cell<Option<ForegroundWindow>>,
 ) {
-    let target = foreground_window();
-    let anchor = panel_anchor_position(target);
-    paste_target.set(target);
+    // 仅在当前前台窗口是合法外部窗口时更新粘贴目标；
+    // 若面板已在前台（固钉/重复按热键）或用户点击系统托盘唤起，则保留上一个有效外部目标窗口。
+    let fresh_target = foreground_window();
+    let effective_target = match fresh_target {
+        Some(t) => {
+            paste_target.set(Some(t));
+            Some(t)
+        }
+        None => {
+            let prev = paste_target.get().filter(|&t| is_valid_paste_target(t));
+            paste_target.set(prev);
+            prev
+        }
+    };
+    let anchor = panel_anchor_position(effective_target);
     show_panel_at_anchor(app, anchor);
 }
 
@@ -286,13 +298,60 @@ fn bring_panel_to_front(app: &MainWindow) {
 fn bring_panel_to_front(_app: &MainWindow) {}
 
 #[cfg(target_os = "windows")]
+fn is_own_process_window(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut pid: u32 = 0;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+    }
+    pid == std::process::id()
+}
+
+#[cfg(target_os = "windows")]
+fn is_shell_tray_window(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut buf = [0u16; 64];
+    let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    if len <= 0 {
+        return false;
+    }
+    let class_name = String::from_utf16_lossy(&buf[..len as usize]);
+    matches!(
+        class_name.as_str(),
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow"
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub fn is_valid_paste_target(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    unsafe {
+        if IsWindow(hwnd) == 0 {
+            return false;
+        }
+    }
+    !is_own_process_window(hwnd) && !is_shell_tray_window(hwnd)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_valid_paste_target(_hwnd: ForegroundWindow) -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
 pub fn foreground_window() -> Option<HWND> {
     unsafe {
         let hwnd = GetForegroundWindow();
-        if hwnd.is_null() {
-            None
-        } else {
+        if is_valid_paste_target(hwnd) {
             Some(hwnd)
+        } else {
+            None
         }
     }
 }
@@ -307,14 +366,34 @@ pub fn paste_to_target(target: PasteTarget) {
     let hwnd = match target {
         PasteTarget::Foreground(hwnd) => hwnd,
     };
+    if !is_valid_paste_target(hwnd) {
+        return;
+    }
     let hwnd_usize = hwnd as usize;
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(120));
+        thread::sleep(Duration::from_millis(80));
         let hwnd = hwnd_usize as HWND;
+        if !is_valid_paste_target(hwnd) {
+            return;
+        }
         unsafe {
             SetForegroundWindow(hwnd);
         }
-        thread::sleep(Duration::from_millis(80));
+        thread::sleep(Duration::from_millis(60));
+        // 若目标窗口未能切到前台且当前前台仍是 CCopy 自身，放弃注入 Ctrl+V 防止粘回自身
+        let cur_fg = unsafe { GetForegroundWindow() };
+        if is_own_process_window(cur_fg) {
+            return;
+        }
+        // 等待用户松开热键中的 Alt / Shift（如 Alt+V 快速回车），避免误合成 Ctrl+Alt+V
+        for _ in 0..16 {
+            let alt_down = unsafe { (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 };
+            let shift_down = unsafe { (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0 };
+            if !alt_down && !shift_down {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
         send_ctrl_v();
     });
 }
@@ -325,12 +404,20 @@ pub fn paste_to_target(_target: PasteTarget) {}
 #[cfg(target_os = "windows")]
 fn send_ctrl_v() {
     unsafe {
-        let inputs = [
+        let mut inputs = Vec::with_capacity(6);
+        // 兜底释放仍处于按下状态的 Alt/Shift，确保目标程序收到纯净的 Ctrl+V
+        if (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 {
+            inputs.push(keyboard_input(VK_MENU, KEYEVENTF_KEYUP));
+        }
+        if (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0 {
+            inputs.push(keyboard_input(VK_SHIFT, KEYEVENTF_KEYUP));
+        }
+        inputs.extend_from_slice(&[
             keyboard_input(VK_CONTROL, 0),
             keyboard_input(VK_V, 0),
             keyboard_input(VK_V, KEYEVENTF_KEYUP),
             keyboard_input(VK_CONTROL, KEYEVENTF_KEYUP),
-        ];
+        ]);
         SendInput(
             inputs.len() as u32,
             inputs.as_ptr(),

@@ -54,7 +54,7 @@ pub fn create_tray_icon(
     let app_weak = app.clone();
     let tray_timer = Timer::default();
     tray_timer.start(TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
-        if let Ok(event) = TrayIconEvent::receiver().try_recv() {
+        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
             if let TrayIconEvent::Click { button, button_state, .. } = event {
                 if button == MouseButton::Left && button_state == MouseButtonState::Up {
                     if let Some(app) = app_weak.upgrade() {
@@ -68,7 +68,7 @@ pub fn create_tray_icon(
     let app_weak = app.clone();
     let menu_timer = Timer::default();
     menu_timer.start(TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
-        if let Ok(event) = MenuEvent::receiver().try_recv() {
+        while let Ok(event) = MenuEvent::receiver().try_recv() {
             if event.id == settings_item.id() {
                 on_settings();
             } else if event.id == quit.id() {

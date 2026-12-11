@@ -324,6 +324,8 @@ pub fn open(
     // 立即同步：触发一次推送+拉取，结果通过 Arc 缓冲由短期 Timer 回主线程应用
     let sync_coord_for_now = sync_coordinator.clone();
     let storage_for_now = storage.clone();
+    let refresh_for_sync = refresh_mh.clone();
+    let refresh_stats_for_sync = refresh_stats.clone();
     let window_weak = window.as_weak();
     window.on_sync_now(move || {
         let coord = match sync_coord_for_now.borrow().as_ref() {
@@ -366,6 +368,8 @@ pub fn open(
         // 短期 Timer：主线程轮询两个缓冲，都完成后合并显示 + 自停
         let storage_for_check = storage_for_now.clone();
         let coord_for_check = coord;
+        let refresh_for_check = refresh_for_sync.clone();
+        let refresh_stats_for_check = refresh_stats_for_sync.clone();
         let window_weak_for_check = window_weak.clone();
         let check_timer = Rc::new(slint::Timer::default());
         let check_timer_for_closure = check_timer.clone();
@@ -417,6 +421,10 @@ pub fn open(
                             let c = coord_for_check.lock().unwrap();
                             c.apply_events(&storage, events)
                         };
+                        if applied.applied > 0 || applied.deleted > 0 {
+                            refresh_for_check();
+                            refresh_stats_for_check();
+                        }
                         format!(
                             "{}，拉取 {}（应用 {}，删除 {}）",
                             pushed_str, count, applied.applied, applied.deleted
@@ -733,26 +741,25 @@ fn normalize_key(text: &str) -> String {
     }
 }
 
-/// 显示 toast 通知：设置消息和类型并显示，2 秒后自动隐藏
+/// 显示 toast 通知：设置消息和类型并显示，2 秒后自动隐藏（使用序号防旧定时器提前关闭新 toast，且不泄漏 Timer）
 /// kind: "info" | "success" | "error"
 fn show_toast(window: &SettingsWindow, message: &str, kind: &str) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let my_seq = TOAST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     window.set_toast_message(SharedString::from(message));
     window.set_toast_kind(SharedString::from(kind));
     window.set_toast_visible(true);
-    // 2 秒后自动隐藏：用一次性 Timer
+
     let window_weak = window.as_weak();
-    let timer = slint::Timer::default();
-    timer.start(
-        slint::TimerMode::SingleShot,
-        std::time::Duration::from_millis(2000),
-        move || {
+    slint::Timer::single_shot(std::time::Duration::from_millis(2000), move || {
+        if TOAST_SEQ.load(Ordering::SeqCst) == my_seq {
             if let Some(w) = window_weak.upgrade() {
                 w.set_toast_visible(false);
             }
-        },
-    );
-    // Timer 必须 forget 保持存活，否则离开作用域即销毁
-    std::mem::forget(timer);
+        }
+    });
 }
 
 

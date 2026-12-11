@@ -113,65 +113,193 @@ impl Storage {
     pub fn compact_text_duplicates(&self) -> rusqlite::Result<()> {
         let mut stmt = self.conn.prepare(
             "
-            SELECT id, COALESCE(NULLIF(TRIM(plain_text), ''), NULLIF(TRIM(text_content), '')) AS visible_text
+            SELECT
+                id,
+                COALESCE(NULLIF(TRIM(plain_text), ''), NULLIF(TRIM(text_content), '')) AS visible_text,
+                note,
+                updated_at
             FROM clipboard_items
             WHERE kind IN ('text', 'html', 'rtf')
             ORDER BY
+                CASE WHEN note IS NOT NULL AND TRIM(note) != '' THEN 0 ELSE 1 END,
                 CASE kind WHEN 'html' THEN 0 WHEN 'rtf' THEN 1 ELSE 2 END,
                 updated_at DESC,
                 id DESC
             ",
         )?;
 
+        struct DupRow {
+            id: i64,
+            note: Option<String>,
+            updated_at: i64,
+        }
+
         let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?))
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
         })?;
 
-        let mut seen_text: HashMap<String, Vec<i64>> = HashMap::new();
+        let mut seen_text: HashMap<String, Vec<DupRow>> = HashMap::new();
         for row in rows {
-            let (id, visible_text) = row?;
+            let (id, visible_text, note, updated_at) = row?;
             if let Some(text) = visible_text {
-                seen_text.entry(text).or_default().push(id);
+                seen_text.entry(text).or_default().push(DupRow {
+                    id,
+                    note,
+                    updated_at,
+                });
             }
         }
 
-        for (_, ids) in seen_text {
-            for &id in &ids[1..] {
-                self.conn
-                    .execute("DELETE FROM clipboard_items WHERE id = ?1", params![id])?;
+        self.conn.execute_batch("SAVEPOINT compact_dups;")?;
+        let res = (|| -> rusqlite::Result<()> {
+            for (_, group) in seen_text {
+                if group.len() <= 1 {
+                    continue;
+                }
+                let survivor = &group[0];
+                // 合并保留组内最新的非空备注与最大 updated_at，杜绝误删受保护备注
+                let merged_note = group
+                    .iter()
+                    .find_map(|r| r.note.as_ref().filter(|n| !n.trim().is_empty()).cloned());
+                let max_updated = group
+                    .iter()
+                    .map(|r| r.updated_at)
+                    .max()
+                    .unwrap_or(survivor.updated_at);
+
+                if merged_note != survivor.note || max_updated != survivor.updated_at {
+                    self.conn.execute(
+                        "UPDATE clipboard_items SET note = COALESCE(?1, note), updated_at = ?2 WHERE id = ?3",
+                        params![merged_note, max_updated, survivor.id],
+                    )?;
+                }
+
+                for dup in &group[1..] {
+                    self.conn
+                        .execute("DELETE FROM clipboard_items WHERE id = ?1", params![dup.id])?;
+                }
+            }
+            Ok(())
+        })();
+        match res {
+            Ok(()) => self.conn.execute_batch("RELEASE SAVEPOINT compact_dups;")?,
+            Err(e) => {
+                let _ = self
+                    .conn
+                    .execute_batch("ROLLBACK TO SAVEPOINT compact_dups; RELEASE SAVEPOINT compact_dups;");
+                return Err(e);
             }
         }
 
         Ok(())
     }
 
+    /// 本地剪贴板捕获入库：相同内容已存在时更新内容与时间戳，但保留用户已有的备注
     pub fn upsert_item(&self, item: &ClipboardItem) -> rusqlite::Result<i64> {
-        let existing_id = self
-            .conn
-            .query_row(
-                "SELECT id FROM clipboard_items WHERE kind = ?1 AND hash = ?2",
-                params![item.kind.as_str(), item.hash],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?;
+        self.upsert_item_with_note_mode(item, false)
+    }
 
-        if let Some(id) = existing_id {
+    /// 远端同步快照入库：远端事件已通过 LWW 时间戳校验，按远端快照同步覆盖备注（支持清空备注）
+    pub fn upsert_synced_item(&self, item: &ClipboardItem) -> rusqlite::Result<i64> {
+        self.upsert_item_with_note_mode(item, true)
+    }
+
+    fn upsert_item_with_note_mode(
+        &self,
+        item: &ClipboardItem,
+        overwrite_note: bool,
+    ) -> rusqlite::Result<i64> {
+        self.conn.execute_batch("SAVEPOINT upsert_item;")?;
+        let res = (|| -> rusqlite::Result<i64> {
+            let existing_id = self
+                .conn
+                .query_row(
+                    "SELECT id FROM clipboard_items WHERE kind = ?1 AND hash = ?2",
+                    params![item.kind.as_str(), item.hash],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?;
+
+            if let Some(id) = existing_id {
+                let sql = if overwrite_note {
+                    "
+                    UPDATE clipboard_items
+                    SET preview = ?1,
+                        text_content = ?2,
+                        plain_text = ?3,
+                        blob_path = COALESCE(?4, blob_path),
+                        format_name = COALESCE(?5, format_name),
+                        mime_type = COALESCE(?6, mime_type),
+                        width = COALESCE(?7, width),
+                        height = COALESCE(?8, height),
+                        size_bytes = COALESCE(?9, size_bytes),
+                        updated_at = ?10,
+                        note = ?11
+                    WHERE id = ?12
+                    "
+                } else {
+                    "
+                    UPDATE clipboard_items
+                    SET preview = ?1,
+                        text_content = ?2,
+                        plain_text = ?3,
+                        blob_path = COALESCE(?4, blob_path),
+                        format_name = COALESCE(?5, format_name),
+                        mime_type = COALESCE(?6, mime_type),
+                        width = COALESCE(?7, width),
+                        height = COALESCE(?8, height),
+                        size_bytes = COALESCE(?9, size_bytes),
+                        updated_at = ?10,
+                        note = COALESCE(?11, note)
+                    WHERE id = ?12
+                    "
+                };
+                self.conn.execute(
+                    sql,
+                    params![
+                        item.preview,
+                        item.text_content,
+                        item.plain_text,
+                        item.blob_path,
+                        item.format_name,
+                        item.mime_type,
+                        item.width,
+                        item.height,
+                        item.size_bytes,
+                        item.updated_at,
+                        item.note,
+                        id
+                    ],
+                )?;
+                if !item.files.is_empty() {
+                    self.conn.execute(
+                        "DELETE FROM clipboard_item_files WHERE item_id = ?1",
+                        params![id],
+                    )?;
+                    for file in &item.files {
+                        self.conn.execute(
+                            "INSERT INTO clipboard_item_files (item_id, path, position) VALUES (?1, ?2, ?3)",
+                            params![id, file.path, file.position],
+                        )?;
+                    }
+                }
+                return Ok(id);
+            }
+
             self.conn.execute(
                 "
-                UPDATE clipboard_items
-                SET preview = ?1,
-                    text_content = ?2,
-                    plain_text = ?3,
-                    blob_path = ?4,
-                    format_name = ?5,
-                    mime_type = ?6,
-                    width = ?7,
-                    height = ?8,
-                    size_bytes = ?9,
-                    updated_at = ?10
-                WHERE id = ?11
+                INSERT INTO clipboard_items (
+                    kind, preview, text_content, plain_text, blob_path, format_name, mime_type,
+                    width, height, size_bytes, hash, note, created_at, updated_at, last_used_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                 ",
                 params![
+                    item.kind.as_str(),
                     item.preview,
                     item.text_content,
                     item.plain_text,
@@ -181,15 +309,15 @@ impl Storage {
                     item.width,
                     item.height,
                     item.size_bytes,
+                    item.hash,
+                    item.note,
+                    item.created_at,
                     item.updated_at,
-                    id
+                    item.last_used_at
                 ],
             )?;
+            let id = self.conn.last_insert_rowid();
             if !item.files.is_empty() {
-                self.conn.execute(
-                    "DELETE FROM clipboard_item_files WHERE item_id = ?1",
-                    params![id],
-                )?;
                 for file in &item.files {
                     self.conn.execute(
                         "INSERT INTO clipboard_item_files (item_id, path, position) VALUES (?1, ?2, ?3)",
@@ -197,44 +325,21 @@ impl Storage {
                     )?;
                 }
             }
-            return Ok(id);
-        }
+            Ok(id)
+        })();
 
-        self.conn.execute(
-            "
-            INSERT INTO clipboard_items (
-                kind, preview, text_content, plain_text, blob_path, format_name, mime_type,
-                width, height, size_bytes, hash, note, created_at, updated_at, last_used_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
-            ",
-            params![
-                item.kind.as_str(),
-                item.preview,
-                item.text_content,
-                item.plain_text,
-                item.blob_path,
-                item.format_name,
-                item.mime_type,
-                item.width,
-                item.height,
-                item.size_bytes,
-                item.hash,
-                item.note,
-                item.created_at,
-                item.updated_at,
-                item.last_used_at
-            ],
-        )?;
-        let id = self.conn.last_insert_rowid();
-        if !item.files.is_empty() {
-            for file in &item.files {
-                self.conn.execute(
-                    "INSERT INTO clipboard_item_files (item_id, path, position) VALUES (?1, ?2, ?3)",
-                    params![id, file.path, file.position],
-                )?;
+        match res {
+            Ok(id) => {
+                self.conn.execute_batch("RELEASE SAVEPOINT upsert_item;")?;
+                Ok(id)
+            }
+            Err(e) => {
+                let _ = self
+                    .conn
+                    .execute_batch("ROLLBACK TO SAVEPOINT upsert_item; RELEASE SAVEPOINT upsert_item;");
+                Err(e)
             }
         }
-        Ok(id)
     }
 
     /// 分页查询：搜索 + 分类 + 分页一次查库完成。
@@ -262,7 +367,7 @@ impl Storage {
         let mut where_clauses: Vec<&str> = Vec::new();
         let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         let like_pattern = if has_query {
-            Some(format!("%{q}%"))
+            Some(format!("%{}%", escape_sql_like(q)))
         } else {
             None
         };
@@ -442,10 +547,7 @@ impl Storage {
     }
 
     pub fn update_note(&self, id: i64, note: Option<String>) -> rusqlite::Result<()> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as i64;
+        let now = crate::common::now_millis();
         self.conn.execute(
             "UPDATE clipboard_items SET note = ?1, updated_at = ?2 WHERE id = ?3",
             params![note, now, id],
@@ -520,20 +622,21 @@ impl Storage {
             return Ok(());
         }
 
-        // 删除 blob 文件及对应缩略图
-        for (_, blob_path) in &to_delete {
-            if let Some(p) = blob_path {
-                remove_blob_and_thumb(p);
+        // 先分批删除数据库记录（避免超出 SQLite 绑定参数上限 32766），成功后再删对应磁盘文件
+        const CHUNK_SIZE: usize = 500;
+        for chunk in to_delete.chunks(CHUNK_SIZE) {
+            let ids: Vec<i64> = chunk.iter().map(|(id, _)| *id).collect();
+            let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            self.conn.execute(
+                &format!("DELETE FROM clipboard_items WHERE id IN ({placeholders})"),
+                rusqlite::params_from_iter(ids.iter()),
+            )?;
+            for (_, blob_path) in chunk {
+                if let Some(p) = blob_path {
+                    remove_blob_and_thumb(p);
+                }
             }
         }
-
-        // 删除数据库记录
-        let ids: Vec<i64> = to_delete.iter().map(|(id, _)| *id).collect();
-        let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-        self.conn.execute(
-            &format!("DELETE FROM clipboard_items WHERE id IN ({placeholders})"),
-            rusqlite::params_from_iter(ids.iter()),
-        )?;
 
         Ok(())
     }
@@ -608,6 +711,18 @@ impl Storage {
     }
 }
 
+/// 转义 SQL LIKE 模式中的特殊字符（配合 ESCAPE '\' 使用）
+fn escape_sql_like(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// 删除 blob 源文件及其对应缩略图。
 /// 缩略图与源文件同目录，命名为 `{stem}.thumb.png`。
 fn remove_blob_and_thumb(blob_path: &str) {
@@ -620,6 +735,100 @@ fn remove_blob_and_thumb(blob_path: &str) {
         let thumb = path
             .with_file_name(format!("{stem}.thumb.png"));
         let _ = fs::remove_file(data_dir().join(thumb));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mem_storage() -> Storage {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let s = Storage { conn };
+        s.init().unwrap();
+        s
+    }
+
+    #[test]
+    fn compact_text_duplicates_preserves_note() {
+        let s = mem_storage();
+        let mut t = ClipboardItem::text(
+            "secret-token".into(),
+            1000,
+            crate::common::hash_content("text", "secret-token"),
+            "secret-token".into(),
+        );
+        t.note = Some("重要备注".into());
+        s.upsert_item(&t).unwrap();
+
+        // 随后从网页复制了同内容无备注 HTML
+        let h = ClipboardItem::html(
+            "<b>secret-token</b>".into(),
+            Some("secret-token".into()),
+            2000,
+            crate::common::hash_content("html", "<b>secret-token</b>"),
+            "secret-token".into(),
+        );
+        s.upsert_item(&h).unwrap();
+
+        s.compact_text_duplicates().unwrap();
+        let items = s.query_items("", "all", 10, 0).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].note.as_deref(), Some("重要备注"));
+        assert_eq!(items[0].updated_at, 2000);
+    }
+
+    #[test]
+    fn query_items_escapes_backslash_and_wildcards() {
+        let s = mem_storage();
+        let item1 = ClipboardItem::text(
+            r"C:\Users\Admin\file_1.txt".into(),
+            1000,
+            "h1".into(),
+            r"C:\Users\Admin\file_1.txt".into(),
+        );
+        let item2 = ClipboardItem::text(
+            r"D:\Other\fileX1.txt".into(),
+            2000,
+            "h2".into(),
+            r"D:\Other\fileX1.txt".into(),
+        );
+        s.upsert_item(&item1).unwrap();
+        s.upsert_item(&item2).unwrap();
+
+        // 末尾带反斜杠能正常匹配
+        let res = s.query_items(r"C:\Users\", "all", 10, 0).unwrap();
+        assert_eq!(res.len(), 1);
+        assert_eq!(res[0].hash, "h1");
+
+        // 下划线作为字面量而非单字符通配符
+        let res2 = s.query_items("file_1", "all", 10, 0).unwrap();
+        assert_eq!(res2.len(), 1);
+        assert_eq!(res2[0].hash, "h1");
+    }
+
+    #[test]
+    fn synced_upsert_can_clear_note_while_local_upsert_preserves_note() {
+        let s = mem_storage();
+        let mut item = ClipboardItem::text("hello".into(), 1000, "h_note".into(), "hello".into());
+        item.note = Some("tag1".into());
+        s.upsert_item(&item).unwrap();
+
+        // 本地再次复制同一内容（note 为 None），应保留原有备注
+        let local_recopy =
+            ClipboardItem::text("hello".into(), 2000, "h_note".into(), "hello".into());
+        s.upsert_item(&local_recopy).unwrap();
+        assert_eq!(
+            s.find_by_hash("h_note").unwrap().unwrap().note.as_deref(),
+            Some("tag1")
+        );
+
+        // 远端同步快照清空了备注（note 为 None），应同步清空本地备注
+        let remote_cleared =
+            ClipboardItem::text("hello".into(), 3000, "h_note".into(), "hello".into());
+        s.upsert_synced_item(&remote_cleared).unwrap();
+        assert_eq!(s.find_by_hash("h_note").unwrap().unwrap().note, None);
     }
 }
 

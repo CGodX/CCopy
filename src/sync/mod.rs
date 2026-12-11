@@ -37,6 +37,8 @@ pub struct SyncCoordinator {
     pending: Arc<Mutex<Vec<SyncEvent>>>,
     /// 已创建的目录集合：避免重复 MKCOL
     dir_created: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// 远端事件缓存：href -> (etag 或 last_modified, 解析后的 SyncEvent)，避免每 60s 全量重复 GET 触发限流
+    event_cache: Arc<Mutex<std::collections::HashMap<String, (String, SyncEvent)>>>,
     /// 限流退避截止时间戳（毫秒）：此时间前跳过所有网络请求
     backoff_until: Arc<std::sync::atomic::AtomicI64>,
 }
@@ -58,6 +60,7 @@ impl SyncCoordinator {
             device_name: "ccopy".to_string(),
             pending: Arc::new(Mutex::new(Vec::new())),
             dir_created: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            event_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             backoff_until: Arc::new(std::sync::atomic::AtomicI64::new(0)),
         }
     }
@@ -102,8 +105,35 @@ impl SyncCoordinator {
         if is_image && !self.config.image_enabled {
             return;
         }
-        // marked_only 对所有类型生效：开启时需有备注
-        if self.config.marked_only && item.note.is_none() {
+        // marked_only 对所有类型生效：开启时需有非空备注
+        let has_note = item
+            .note
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if self.config.marked_only && !has_note {
+            return;
+        }
+        let event = SyncEvent::from_item(item, &self.device_name);
+        if let Ok(mut q) = self.pending.lock() {
+            q.push(event);
+        }
+    }
+
+    /// 备注变更同步推送：
+    /// 若该条目原先有备注、现在被用户清空，即使开启了 marked_only 也放行推送一次空备注快照，
+    /// 以便覆盖远端旧快照中的残留备注（不删除条目本身）。
+    pub fn push_note_change(&self, item: &ClipboardItem, had_previous_note: bool) {
+        let is_image = matches!(item.kind, ClipboardKind::Image);
+        if is_image && !self.config.image_enabled {
+            return;
+        }
+        let has_note = item
+            .note
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if self.config.marked_only && !has_note && !had_previous_note {
             return;
         }
         let event = SyncEvent::from_item(item, &self.device_name);
@@ -136,7 +166,12 @@ impl SyncCoordinator {
                     return false;
                 }
                 // marked_only 对所有类型生效
-                if self.config.marked_only && item.note.is_none() {
+                let has_note = item
+                    .note
+                    .as_deref()
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false);
+                if self.config.marked_only && !has_note {
                     return false;
                 }
                 true
@@ -293,8 +328,8 @@ impl SyncCoordinator {
             Err(_) => return Ok(ev.clone()), // 本地文件缺失，放弃图片但保留事件
         };
         let remote = format!("CCopy/sync/images/{}", item.id);
-        // 确保 images 目录存在
-        self.client.ensure_dir("CCopy/sync/images")?;
+        // 确保 images 目录存在（走缓存避免每次上传图片发 3 次 MKCOL）
+        self.ensure_dir_cached("CCopy/sync/images")?;
         self.client.put(&remote, data)?;
         // 改写 blob_path 为同步相对路径
         let mut new_item = item.clone();
@@ -319,7 +354,8 @@ impl SyncCoordinator {
         }
     }
 
-    /// 实际拉取逻辑：列 events/ 和 tombstones/ 两个扁平目录，etag 增量下载
+    /// 实际拉取逻辑：列 events/ 和 tombstones/ 两个扁平目录，按 etag/last_modified 增量下载，
+    /// 并在后台线程提前完成同步图片下载与缩略图生成，绝不在 UI 主线程发起网络请求。
     fn do_pull_collect(&self) -> Result<Vec<SyncEvent>, String> {
         let mut all_events: Vec<SyncEvent> = Vec::new();
         // 拉取 upsert 事件
@@ -328,10 +364,38 @@ impl SyncCoordinator {
         all_events.extend(self.pull_dir(TOMBSTONES_DIR)?);
         // 合并：按 id 取最新（delete 时间戳更大则胜出）
         let merged = merge_events(all_events);
-        Ok(merged.into_iter().map(|m| m.event).collect())
+
+        let data_dir = crate::storage::data_dir();
+        let mut ready_events = Vec::with_capacity(merged.len());
+        for m in merged {
+            match m.event {
+                SyncEvent::Upsert(mut item) => {
+                    if item.kind == "image" {
+                        if let Some(blob) = item.blob_path.clone() {
+                            if blob.starts_with("images/") {
+                                match self.ensure_synced_image_local(
+                                    &data_dir,
+                                    &item.id,
+                                    &blob,
+                                    item.created_at,
+                                ) {
+                                    Ok(local_blob) => {
+                                        item.blob_path = Some(local_blob);
+                                    }
+                                    Err(_) => continue, // 图片下载失败，跳过该记录避免存入无效路径
+                                }
+                            }
+                        }
+                    }
+                    ready_events.push(SyncEvent::Upsert(item));
+                }
+                SyncEvent::Delete(d) => ready_events.push(SyncEvent::Delete(d)),
+            }
+        }
+        Ok(ready_events)
     }
 
-    /// 拉取单个目录下所有事件文件：etag 缓存增量下载，防回环跳过本机事件
+    /// 拉取单个目录下所有事件文件：命中 etag / last_modified 缓存时直接复用内存事件，仅下载新增或变更文件
     fn pull_dir(&self, dir: &str) -> Result<Vec<SyncEvent>, String> {
         // ensure_dir 失败不阻断：目录可能已存在，限流时 MKCOL 报错但 list 可能成功
         let _ = self.ensure_dir_cached(dir);
@@ -342,39 +406,68 @@ impl SyncCoordinator {
                 return Err(format!("list {dir} 失败: {e}"));
             }
         };
-        let mut events = Vec::new();
+
+        let dir_prefix = format!("{}/", dir.trim_matches('/'));
+        let mut seen_hrefs = std::collections::HashSet::with_capacity(files.len());
+        let mut events = Vec::with_capacity(files.len());
+
         for f in &files {
             if f.is_dir {
                 continue;
             }
-            // 每次都下载：本地可能已删除记录，需重新拉取以恢复
-            // LWW 判断在 apply_events 阶段，此处不跳过
-            // 下载文件内容（单条事件）
+            seen_hrefs.insert(f.href.clone());
+            let tag = if !f.etag.is_empty() {
+                f.etag.clone()
+            } else {
+                f.last_modified.clone()
+            };
+            if !tag.is_empty() {
+                if let Ok(cache) = self.event_cache.lock() {
+                    if let Some((cached_tag, cached_ev)) = cache.get(&f.href) {
+                        if *cached_tag == tag {
+                            events.push(cached_ev.clone());
+                            continue;
+                        }
+                    }
+                }
+            }
+            // 仅缓存未命中或版本变更时才发起 GET 下载
             let data = match self.client.get(&f.href) {
                 Ok(d) => d,
-                Err(_) => continue,
+                Err(e) => {
+                    self.maybe_backoff(&e);
+                    continue;
+                }
             };
-            // 解析：每个文件一条事件
             let text = String::from_utf8_lossy(&data);
             if let Ok(ev) = SyncEvent::from_jsonl(text.trim()) {
+                if !tag.is_empty() {
+                    if let Ok(mut cache) = self.event_cache.lock() {
+                        cache.insert(f.href.clone(), (tag, ev.clone()));
+                    }
+                }
                 events.push(ev);
             }
         }
+
+        // 清理该目录下远端已不存在的过期缓存项
+        if let Ok(mut cache) = self.event_cache.lock() {
+            cache.retain(|k, _| !k.starts_with(&dir_prefix) || seen_hrefs.contains(k));
+        }
+
         Ok(events)
     }
 
-    /// 把合并后的事件应用到本地存储（在主线程调用）
+    /// 把合并后的事件应用到本地存储（在主线程调用，纯本地 SQLite 操作，不阻塞 UI）
     /// LWW 策略：本地已有该 hash 且本地 updated_at >= 远端 updated_at 时跳过（不覆盖较新数据）
     /// 这同时实现了防回环：本机产生的事件拉回时本地 updated_at 相同，跳过
-    /// 图片项：blob_path 为 images/<hash>.png 时下载图片到本地 blobs 并改写为本地路径
-    /// 图片下载失败则跳过该记录（避免存入无效路径）
     pub fn apply_events(&self, storage: &Storage, events: Vec<SyncEvent>) -> PullStats {
         let mut applied = 0usize;
         let mut deleted = 0usize;
         let mut skipped = 0usize;
         for ev in events {
             match ev {
-                SyncEvent::Upsert(mut item) => {
+                SyncEvent::Upsert(item) => {
                     // LWW：本地已有且本地 updated_at >= 远端 updated_at 则跳过
                     // item.id 即内容 hash（同步用 hash 作 ID）
                     if let Ok(Some(local)) = storage.find_by_hash(&item.id) {
@@ -383,21 +476,8 @@ impl SyncCoordinator {
                             continue;
                         }
                     }
-                    // 图片同步路径处理：下载图片到本地 blobs
-                    if item.kind == "image" {
-                        if let Some(ref blob) = item.blob_path {
-                            if blob.starts_with("images/") {
-                                match self.download_image(&item.id, blob) {
-                                    Ok(local_blob) => {
-                                        item.blob_path = Some(local_blob);
-                                    }
-                                    Err(_) => continue, // 图片下载失败，跳过该记录
-                                }
-                            }
-                        }
-                    }
                     let cli_item = item.to_clipboard_item();
-                    if storage.upsert_item(&cli_item).is_ok() {
+                    if storage.upsert_synced_item(&cli_item).is_ok() {
                         applied += 1;
                     }
                 }
@@ -424,23 +504,47 @@ impl SyncCoordinator {
         }
     }
 
-    /// 下载同步图片到本地 blobs 目录，返回本地 blob_path
-    fn download_image(&self, hash: &str, sync_blob: &str) -> Result<String, String> {
-        // sync_blob 形如 images/<hash>.png，对应 WebDAV 路径 CCopy/sync/images/<hash>.png
-        let remote = format!("CCopy/sync/{}", sync_blob);
-        let data = self.client.get(&remote)?;
-        // 本地存储路径：blobs/image/<YYYY>/<MM>/<hash>.png
-        let now = now_millis();
-        let secs = (now / 1000) as i64;
+    /// 后台线程确保同步图片已在本地落盘并生成缩略图：兼容检查无前导零与带前导零两种月份目录，本地已有则免重复下载
+    fn ensure_synced_image_local(
+        &self,
+        data_dir: &std::path::Path,
+        hash: &str,
+        sync_blob: &str,
+        created_at: i64,
+    ) -> Result<String, String> {
+        let ts = if created_at > 0 {
+            created_at
+        } else {
+            now_millis()
+        };
+        let secs = (ts / 1000) as i64;
         use chrono::{Datelike, TimeZone, Utc};
-        let dt = Utc.timestamp_opt(secs, 0).single().unwrap_or_else(|| Utc::now());
-        let local_blob = format!("blobs/image/{:04}/{:02}/{}.png", dt.year(), dt.month(), hash);
-        let local_path = crate::storage::data_dir().join(&local_blob);
-        if let Some(parent) = local_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        let dt = Utc
+            .timestamp_opt(secs, 0)
+            .single()
+            .unwrap_or_else(Utc::now);
+        // 与本地截图采集保持一致的无前导零格式，并向后兼容旧版带前导零的同步目录
+        let unpadded_blob = format!("blobs/image/{}/{}/{}.png", dt.year(), dt.month(), hash);
+        let padded_blob = format!("blobs/image/{:04}/{:02}/{}.png", dt.year(), dt.month(), hash);
+
+        let unpadded_path = data_dir.join(&unpadded_blob);
+        if unpadded_path.exists() {
+            crate::filter::ensure_thumbnail(data_dir, &unpadded_blob);
+            return Ok(unpadded_blob);
         }
-        std::fs::write(&local_path, &data).map_err(|e| format!("写入图片失败: {e}"))?;
-        Ok(local_blob)
+        let padded_path = data_dir.join(&padded_blob);
+        if padded_path.exists() {
+            crate::filter::ensure_thumbnail(data_dir, &padded_blob);
+            return Ok(padded_blob);
+        }
+
+        let remote = format!("CCopy/sync/{}", sync_blob.trim_start_matches('/'));
+        let data = self.client.get(&remote)?;
+        crate::filter::atomic_write_bytes(&unpadded_path, &data)
+            .map_err(|e| format!("写入图片失败: {e}"))?;
+        // 同步在后台线程生成缩略图，避免主线程首次渲染时缺图
+        crate::filter::ensure_thumbnail(data_dir, &unpadded_blob);
+        Ok(unpadded_blob)
     }
 
     /// 清理过期归档：删除超过保留期的 events 和 tombstones 文件

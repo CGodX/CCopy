@@ -1,4 +1,4 @@
-import { ListView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { SettingsWindow } from "settings.slint";
 
 // 重新导出设置窗口组件，使其在生成代码中可用
@@ -68,6 +68,7 @@ export component MainWindow inherits Window {
     in-out property <bool> pinned;
 
     focus_search => {
+        main_focus.focus();
         search_input.focus();
     }
 
@@ -100,7 +101,14 @@ export component MainWindow inherits Window {
             }
         }
 
-        FocusScope {
+        main_focus := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
                     root.hide_requested();
@@ -138,9 +146,8 @@ export component MainWindow inherits Window {
                     reject
                 }
             }
-        }
 
-        VerticalLayout {
+            VerticalLayout {
             padding: 16px;
             spacing: 14px;
 
@@ -278,10 +285,15 @@ export component MainWindow inherits Window {
                             root.hide_requested();
                             accept
                         } else if (event.text == Key.Delete) {
-                            if root.selected_id > 0 {
-                                root.item_deleted(root.selected_id);
+                            // 搜索框为空（或按住 Ctrl）时按 Del 删除选中记录；搜索框有文字时放行给输入框正常删字
+                            if (self.text == "" || event.modifiers.control) {
+                                if root.selected_id > 0 {
+                                    root.item_deleted(root.selected_id);
+                                }
+                                accept
+                            } else {
+                                reject
                             }
-                            accept
                         } else if (event.text == Key.F2) {
                             if root.selected_id > 0 {
                                 root.edit_selected_note();
@@ -367,16 +379,19 @@ export component MainWindow inherits Window {
                 width: 100%;
             }
 
-            // 历史记录列表
-            history_view := ListView {
+            // 历史记录列表：使用 ScrollView + VerticalLayout 保持不等高条目精确坐标，
+            // 图片纹理由 Rust 侧按可视区动态加载/卸载以控制内存占用
+            history_view := ScrollView {
                 viewport-width: 368px;
                 viewport-y <=> root.viewport-y;
 
-                for item[index] in root.history: Rectangle {
+                VerticalLayout {
                     width: 368px;
-                    height: item.has_thumbnail ? 158px : 93px;
-                    Rectangle {
-                        width: parent.width;
+                    spacing: 8px;
+                    alignment: start;
+
+                    for item[index] in root.history: Rectangle {
+                        width: 368px;
                         height: item.has_thumbnail ? 150px : 85px;
                         border-radius: 12px;
                         // 苹果风格：用微妙边框代替纯色块
@@ -404,7 +419,6 @@ export component MainWindow inherits Window {
                                 width: 300px - 6px;
                                 height: 150px - 6px;
                                 source: item.thumbnail;
-                                // source: item.blob_path;
                                 image-fit: cover;
                             }
                         }
@@ -452,8 +466,6 @@ export component MainWindow inherits Window {
                                         x: 4px;
                                         width: parent.width - 40px;
                                         height: (item.note != "" ? 3 : 4) * (17px);
-                                        // height: (item.note != "" ? 3 : 4) * (-self.font-metrics.descent);
-                                        // height: (item.note != "" ? 3 : 4) * (self.font-metrics.ascent + self.font-metrics.descent)*1.5;
                                         text: item.text;
                                         color: #f5f5f7;
                                         font-size: 14px;
@@ -461,7 +473,6 @@ export component MainWindow inherits Window {
                                         horizontal-alignment: left;
                                         // 按字符换行：保证超长 URL 也能断行显示，中文英文均适用
                                         wrap: char-wrap;
-                                        // wrap: word-wrap;
                                         overflow: clip;
                                     }
                                 }
@@ -479,7 +490,6 @@ export component MainWindow inherits Window {
                                     text: item.note;
                                     color: item.has_thumbnail ? #c7c7cc : #6e6e73;
                                     font-size: 12px;
-                                    // vertical-alignment: center;
                                     horizontal-alignment: left;
                                     wrap: char-wrap;
                                     overflow: clip;
@@ -555,6 +565,7 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                     width: 100%;
                 }
+            }
             }
         }
     }

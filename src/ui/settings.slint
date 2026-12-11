@@ -305,6 +305,7 @@ export component SettingsWindow inherits Window {
 
                                             record_btn := TouchArea {
                                                 clicked => {
+                                                    focus_scope.focus();
                                                     root.start_record();
                                                 }
                                             }
@@ -613,7 +614,7 @@ export component SettingsWindow inherits Window {
 
                             // 关于
                             HorizontalLayout {
-                                spacing: 8px;
+                                spacing: 12px;
 
                                 Text {
                                     text: "CCopy " + root.about_version;
@@ -622,15 +623,58 @@ export component SettingsWindow inherits Window {
                                     vertical-alignment: center;
                                 }
 
-                                Rectangle {
-                                    horizontal-stretch: 1;
-                                }
-
                                 Text {
                                     text: "轻量级剪贴板历史工具";
                                     color: #48484a;
                                     font-size: 12px;
                                     vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+
+                                Rectangle {
+                                    width: website_label.preferred-width;
+                                    height: 20px;
+
+                                    website_link := TouchArea {
+                                        clicked => {
+                                            root.open_url("https://cgodx.github.io/CCopy/");
+                                        }
+                                    }
+
+                                    website_label := Text {
+                                        text: "官网";
+                                        color: website_link.has-hover ? #007aff : #8e8e93;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    text: "·";
+                                    color: #48484a;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    width: github_label.preferred-width;
+                                    height: 20px;
+
+                                    github_link := TouchArea {
+                                        clicked => {
+                                            root.open_url("https://github.com/CGodX/CCopy");
+                                        }
+                                    }
+
+                                    github_label := Text {
+                                        text: "GitHub";
+                                        color: github_link.has-hover ? #007aff : #8e8e93;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                         }

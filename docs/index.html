@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CCopy — 轻量级剪贴板历史工具</title>
+  <meta name="description" content="使用 Rust + Slint 构建的轻量级剪贴板历史工具，支持文本、图片、文件记录、备注保护、纯键盘导航与 WebDAV 多端同步。" />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <img src="./assets/logo.svg" alt="CCopy" width="28" height="28" />
+        <span class="brand-name">CCopy</span>
+      </a>
+      <nav class="nav" aria-label="主导航">
+        <a href="#features">功能</a>
+        <a href="#sync">同步与快捷键</a>
+        <a href="#download">下载</a>
+        <a href="#changelog">更新记录</a>
+      </nav>
+      <div class="topbar-actions">
+        <a class="btn-ghost" href="https://gitee.com/ccgod/CCopy" target="_blank" rel="noopener">Gitee</a>
+        <a class="btn-ghost" href="https://github.com/CGodX/CCopy" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn-primary btn-sm" href="#download">立即下载</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="version-pill">
+            <span class="dot"></span>
+            <span id="hero-version">最新版本 v0.4.9</span>
+            <span class="sep">·</span>
+            <span>Rust + Slint 原生构建</span>
+          </div>
+          <h1>随手复制，<br />一秒唤回。</h1>
+          <p class="hero-desc">
+            CCopy 是一款专为桌面端打造的轻量级剪贴板历史工具。自动记录文本、截图与文件，按下快捷键在光标旁即时弹出，支持备注永久保护与 WebDAV 多设备同步。
+          </p>
+          <div class="hero-cta">
+            <a class="btn-primary" id="hero-download-btn" href="#download">下载 Windows 安装包</a>
+            <a class="btn-secondary" href="https://github.com/CGodX/CCopy/releases" target="_blank" rel="noopener">查看全部版本</a>
+          </div>
+          <div class="shortcut-strip" aria-label="核心快捷键">
+            <span><kbd>Alt</kbd> + <kbd>V</kbd> 唤起</span>
+            <span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span>
+            <span><kbd>Enter</kbd> 粘贴</span>
+            <span><kbd>F2</kbd> 备注</span>
+            <span><kbd>Alt</kbd> + <kbd>←</kbd><kbd>→</kbd> 分类</span>
+          </div>
+        </div>
+
+        <div class="hero-showcase">
+          <div class="window-frame">
+            <div class="window-bar">
+              <div class="window-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="preview-tabs" role="tablist" aria-label="界面预览切换">
+                <button class="preview-tab is-active" type="button" role="tab" aria-selected="true" data-preview="main">主面板</button>
+                <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="settings">设置与同步</button>
+              </div>
+            </div>
+            <div class="preview-stage">
+              <img id="preview-main" class="preview-img is-active" src="./assets/main.png" alt="CCopy 主界面截图" />
+              <img id="preview-settings" class="preview-img" src="./assets/settings.png" alt="CCopy 设置与同步界面截图" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>为日常高频复制而设计</h2>
+          <p>没有冗余动画与后台常驻臃肿，专注于把每一次复制存稳、找快、贴准。</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <h3>文本、图片与文件全记录</h3>
+            <p>自动捕获纯文本、HTML、RTF 富文本、高清截图与文件路径；大图异步生成 300px 缩略图并按可视区动态加载，浏览百条图片依然轻量。</p>
+          </article>
+          <article class="feature-card">
+            <h3>光标定位与纯键盘流</h3>
+            <p>按下 <kbd>Alt</kbd> + <kbd>V</kbd> 自动定位到当前输入光标附近弹出，全程键盘上下选择、分类筛选与回车回贴，贴完自动隐藏并恢复原窗口焦点。</p>
+          </article>
+          <article class="feature-card">
+            <h3>备注标记与自动清理豁免</h3>
+            <p>按 <kbd>F2</kbd> 随时为常用片段或重要截图添加备注。支持按最大条数和保留天数自动清理历史，但带备注的条目永久受保护。</p>
+          </article>
+          <article class="feature-card">
+            <h3>备注优先搜索与分类筛选</h3>
+            <p>支持全部、标记、文本、图片、文件五个分类；输入关键词即时检索，匹配到备注的记录优先置顶，反斜杠路径也能精准匹配。</p>
+          </article>
+          <article class="feature-card">
+            <h3>WebDAV 多端增量同步</h3>
+            <p>接入坚果云等标准 WebDAV 服务即可跨设备同步历史与删除状态，支持仅同步标记内容与图片开关，配合 ETag 缓存避免频繁限流。</p>
+          </article>
+          <article class="feature-card">
+            <h3>本地 SQLite 持久化与双源更新</h3>
+            <p>所有记录保存在本地 SQLite 数据库，重启不丢失；应用内检查更新优先走 Gitee 国内镜像，失败自动降级 GitHub，一键静默升级。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="sync" class="section section-alt">
+      <div class="container two-col">
+        <div class="panel-box">
+          <h3>WebDAV 同步规则</h3>
+          <p class="box-desc">由「仅同步标记内容」与「同步图片」两个正交开关控制，兼顾隐私与流量节省。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>内容类型</th>
+                  <th>仅标记=开 + 图片=开</th>
+                  <th>仅标记=开 + 图片=关</th>
+                  <th>仅标记=关 + 图片=开</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>文本 / 文件</td>
+                  <td><span class="badge badge-blue">需有备注</span></td>
+                  <td><span class="badge badge-blue">需有备注</span></td>
+                  <td><span class="badge badge-green">全部同步</span></td>
+                </tr>
+                <tr>
+                  <td>图片</td>
+                  <td><span class="badge badge-blue">需有备注</span></td>
+                  <td><span class="badge badge-muted">不同步</span></td>
+                  <td><span class="badge badge-green">全部同步</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="box-note">采用 LWW（Last Write Wins）策略按时间戳合并冲突，本地删除会同步生成墓碑标记。</p>
+        </div>
+
+        <div class="panel-box">
+          <h3>快捷键一览</h3>
+          <p class="box-desc">无需鼠标即可完成检索、分类、备注编辑、删除与粘贴。</p>
+          <ul class="shortcut-list">
+            <li><span>唤起历史面板（可在设置中录制修改）</span><kbd>Alt + V</kbd></li>
+            <li><span>在历史列表中上下选择</span><kbd>↑</kbd> / <kbd>↓</kbd></li>
+            <li><span>粘贴选中项到原窗口</span><kbd>Enter</kbd></li>
+            <li><span>切换分类（全部 / 标记 / 文本 / 图片 / 文件）</span><kbd>Alt + ←</kbd> / <kbd>→</kbd></li>
+            <li><span>为当前选中项添加或修改备注</span><kbd>F2</kbd></li>
+            <li><span>删除当前选中项（搜索框有字时为正常删字）</span><kbd>Del</kbd></li>
+            <li><span>隐藏面板</span><kbd>Esc</kbd></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>下载安装</h2>
+          <p id="download-subtitle">当前最新稳定版 <strong id="latest-tag">v0.4.9</strong>，提供 GitHub 与 Gitee 双源高速下载。</p>
+        </div>
+
+        <div class="download-grid">
+          <div class="download-card">
+            <div class="dl-meta">
+              <span class="dl-platform">Windows (x64)</span>
+              <span class="dl-format">NSIS 安装包 (.exe)</span>
+            </div>
+            <h3>Windows 桌面版</h3>
+            <p>支持 Windows 10 / 11，内嵌托盘图标、开机自启动与静默自动更新。</p>
+            <div class="dl-actions">
+              <a id="dl-win-gitee" class="btn-primary" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener">Gitee 镜像下载</a>
+              <a id="dl-win-github" class="btn-secondary" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
+            </div>
+          </div>
+
+          <div class="download-card">
+            <div class="dl-meta">
+              <span class="dl-platform">macOS</span>
+              <span class="dl-format">磁盘映像 (.dmg)</span>
+            </div>
+            <h3>macOS 桌面版</h3>
+            <p>随 Release 流水线同步构建产出 DMG 安装包，可从 GitHub / Gitee Releases 获取。</p>
+            <div class="dl-actions">
+              <a id="dl-mac-gitee" class="btn-primary" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener">Gitee 镜像下载</a>
+              <a id="dl-mac-github" class="btn-secondary" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="source-build">
+          <span>源码编译：</span>
+          <code>git clone https://github.com/CGodX/CCopy.git && cd CCopy && cargo build --release</code>
+        </div>
+      </div>
+    </section>
+
+    <section id="changelog" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>更新记录</h2>
+          <p>持续迭代性能、稳定性与多端同步体验。</p>
+        </div>
+
+        <div class="changelog-list">
+          <article class="release-item is-latest">
+            <div class="release-meta">
+              <span class="release-tag">v0.4.9</span>
+              <span class="release-date">2026-12</span>
+            </div>
+            <div class="release-body">
+              <h3>剪贴板可靠性全面修复与官网上线</h3>
+              <ul>
+                <li>修复循环复制与连续截图丢失：采用双阶段异步采集、系统剪贴板序号与像素指纹防回环，以及 <code>OpenClipboard</code> 退避重试。</li>
+                <li>修复长列表滚动缩略图错位与缺图：精确坐标布局配合可视区纹理动态加载/释放，原子写盘消除竞态。</li>
+                <li>修复备注去重保护、路径反斜杠搜索、WebDAV ETag 增量缓存、清空备注同步与搜索框 <code>Del</code> 键误删。</li>
+                <li>上线 CCopy 官网（GitHub Pages），并在设置页「关于」新增官网与 GitHub 直达入口。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="release-item">
+            <div class="release-meta">
+              <span class="release-tag">v0.4.8</span>
+              <span class="release-date">2026-11</span>
+            </div>
+            <div class="release-body">
+              <h3>缩略图内存优化与列表体验升级</h3>
+              <ul>
+                <li>降低图片历史浏览的内存开销，仅保留可视区域附近的缩略图，隐藏面板后自动释放图片引用。</li>
+                <li>已有合格缩略图时直接读取 PNG 文件头尺寸，避免重复解码完整原图。</li>
+                <li>缩略图后台任务使用单工作线程，搜索和分类重载时淘汰旧任务，翻页时保留前页任务。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="release-item">
+            <div class="release-meta">
+              <span class="release-tag">v0.4.5 – v0.4.7</span>
+              <span class="release-date">2026-07</span>
+            </div>
+            <div class="release-body">
+              <h3>双源更新检查与同步规则完善</h3>
+              <ul>
+                <li>新增 Gitee 仓库与 Release 自动镜像，应用内检查更新优先走 Gitee，失败自动降级 GitHub。</li>
+                <li>修正图片同步规则，「仅同步标记内容」统一对文本、图片、文件全部类型生效。</li>
+                <li>修复同步拉取失败与删除标记恢复问题。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="release-item">
+            <div class="release-meta">
+              <span class="release-tag">v0.4.0 – v0.4.4</span>
+              <span class="release-date">2026-07</span>
+            </div>
+            <div class="release-body">
+              <h3>WebDAV 多端同步架构与设置页重构</h3>
+              <ul>
+                <li>新增 WebDAV 多设备同步（支持坚果云等），采用 LWW 合并策略与删除墓碑。</li>
+                <li>重构同步事件存储为扁平目录单条文件，同步流量降低两个数量级并加入限流退避保护。</li>
+                <li>设置页升级为「通用 / 清理 / 同步」三栏分段控件，新增测试连接与 Toast 提示。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="release-item">
+            <div class="release-meta">
+              <span class="release-tag">v0.3.0 – v0.3.7</span>
+              <span class="release-date">2026-06 – 07</span>
+            </div>
+            <div class="release-body">
+              <h3>分类、图片预览、固钉与自动更新</h3>
+              <ul>
+                <li>新增异步缩略图加载、窗口固钉模式、统计面板、类型标签与快捷键提示栏。</li>
+                <li>支持 <kbd>Del</kbd> 删除、<kbd>F2</kbd> 备注编辑，搜索结果备注匹配优先置顶。</li>
+                <li>支持全局热键录制、开机自启动、自动清理规则及应用内一键静默更新。</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/logo.svg" alt="CCopy" width="20" height="20" />
+        <span>CCopy · 轻量级剪贴板历史工具</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/CGodX/CCopy" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://gitee.com/ccgod/CCopy" target="_blank" rel="noopener">Gitee</a>
+        <a href="https://github.com/CGodX/CCopy/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/CGodX/CCopy/issues" target="_blank" rel="noopener">问题反馈</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

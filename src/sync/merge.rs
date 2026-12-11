@@ -55,6 +55,7 @@ mod tests {
             text_content: Some("t".to_string()),
             plain_text: Some("t".to_string()),
             blob_path: None,
+            files: Vec::new(),
             note: None,
             created_at: ts,
             updated_at: ts,
