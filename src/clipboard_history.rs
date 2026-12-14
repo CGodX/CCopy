@@ -483,7 +483,7 @@ fn materialize_clipboard_item(raw: RawCapture) -> Option<ClipboardItem> {
             let thumb_path = full_path.with_file_name(format!("{}.thumb.png", hash));
             if !thumb_path.exists() {
                 let max_edge = width.max(height);
-                if max_edge <= 300 {
+                if max_edge <= crate::filter::THUMB_MAX {
                     let _ = atomic_write_bytes(&thumb_path, png_bytes);
                 } else if let Some(thumbnail) = make_thumbnail(&image) {
                     let _ = atomic_save_png(&thumb_path, &thumbnail);
@@ -517,29 +517,53 @@ fn materialize_clipboard_item(raw: RawCapture) -> Option<ClipboardItem> {
             plain_text,
             now,
         } => {
-            let preview = plain_text
-                .as_deref()
-                .map(short_text)
-                .unwrap_or_else(|| short_text(&html));
+            let clean_plain = plain_text
+                .and_then(|t| match sanitize_clipboard_text(&t) {
+                    CleanedClipboardText::Valid(v) | CleanedClipboardText::Recovered(v) => Some(v),
+                    CleanedClipboardText::Discard => None,
+                })
+                .or_else(|| {
+                    let stripped = strip_html_tags(&html);
+                    let trimmed = stripped.trim();
+                    (!trimmed.is_empty()).then(|| trimmed.to_string())
+                })?;
+            let preview = short_text(&clean_plain);
             let hash = hash_content("html", &html);
-            Some(ClipboardItem::html(html, plain_text, now, hash, preview))
+            Some(ClipboardItem::html(
+                html,
+                Some(clean_plain),
+                now,
+                hash,
+                preview,
+            ))
         }
         RawCapture::Rtf {
             rtf,
             plain_text,
             now,
         } => {
-            let preview = plain_text
-                .as_deref()
-                .map(short_text)
-                .unwrap_or_else(|| short_text(&rtf));
+            let clean_plain = plain_text.and_then(|t| match sanitize_clipboard_text(&t) {
+                CleanedClipboardText::Valid(v) | CleanedClipboardText::Recovered(v) => Some(v),
+                CleanedClipboardText::Discard => None,
+            })?;
+            let preview = short_text(&clean_plain);
             let hash = hash_content("rtf", &rtf);
-            Some(ClipboardItem::rtf(rtf, plain_text, now, hash, preview))
+            Some(ClipboardItem::rtf(
+                rtf,
+                Some(clean_plain),
+                now,
+                hash,
+                preview,
+            ))
         }
         RawCapture::Text { text, now } => {
-            let preview = short_text(&text);
-            let hash = hash_content("text", &text);
-            Some(ClipboardItem::text(text, now, hash, preview))
+            let clean_text = match sanitize_clipboard_text(&text) {
+                CleanedClipboardText::Valid(v) | CleanedClipboardText::Recovered(v) => v,
+                CleanedClipboardText::Discard => return None,
+            };
+            let preview = short_text(&clean_text);
+            let hash = hash_content("text", &clean_text);
+            Some(ClipboardItem::text(clean_text, now, hash, preview))
         }
     }
 }

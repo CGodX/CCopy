@@ -15,7 +15,10 @@ use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 
 use crate::clipboard_item::ClipboardItem;
-use crate::filter::{append_model, ensure_thumbnail, fill_model, thumbnail_path};
+use crate::filter::{
+    append_model, compute_card_height, ensure_thumbnail_job, fill_model, thumbnail_path, ThumbJob,
+    LIST_SPACING,
+};
 use crate::hotkey::HotkeyRegistrar;
 use crate::platform::PasteTarget;
 use crate::storage::Storage;
@@ -137,28 +140,91 @@ fn main() {
     let selected_category = Rc::new(RefCell::new(categories::DEFAULT_CATEGORY.to_string()));
     let selected_id = Rc::new(Cell::new(0));
 
-    // 异步缩略图加载：后台线程只做磁盘 IO（ensure_thumbnail），就绪后回传 id，
+    // Slint 渲染后回传的卡片真实排版高度表（id -> height_px），彻底消除长列表滚动的累积 Y 坐标漂移
+    let actual_heights: Rc<RefCell<std::collections::HashMap<i32, f32>>> =
+        Rc::new(RefCell::new(std::collections::HashMap::new()));
+    let heights_dirty = Rc::new(Cell::new(false));
+    {
+        let actual_heights = actual_heights.clone();
+        let heights_dirty = heights_dirty.clone();
+        app.on_sync_card_height(move |id, height_px| {
+            if id <= 0 || height_px < 38.0 {
+                return;
+            }
+            let mut map = actual_heights.borrow_mut();
+            let changed = map
+                .get(&id)
+                .map(|old| (*old - height_px).abs() > 0.25)
+                .unwrap_or(true);
+            if changed {
+                map.insert(id, height_px);
+                heights_dirty.set(true);
+            }
+        });
+    }
+
+    fn resolve_card_height(
+        actual_heights: &RefCell<std::collections::HashMap<i32, f32>>,
+        row: &ui::HistoryItem,
+    ) -> f32 {
+        if row.has_thumbnail {
+            return crate::filter::IMAGE_CARD_HEIGHT;
+        }
+        actual_heights
+            .borrow()
+            .get(&row.id)
+            .copied()
+            .unwrap_or(row.card_height)
+            .max(38.0)
+    }
+
+    // 异步缩略图加载：后台线程只做磁盘 IO（ensure_thumbnail_job），就绪后回传 id，
     // 解码成 slint::Image 必须在主线程（slint::Image 非 Send）。
-    // 单工作线程限制解码并发；批次号使重载前的任务永久失效。
+    // 支持 urgent（当前可视区优先插队）与 normal（后台分页预生成）双优先级队列。
+    #[derive(Default)]
+    struct ThumbWorkQueue {
+        urgent: std::collections::VecDeque<(u64, ThumbJob)>,
+        normal: std::collections::VecDeque<(u64, ThumbJob)>,
+    }
     let thumb_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let (thumb_tx, thumb_rx) = mpsc::channel::<(u64, i32, String)>();
-    let (thumb_job_tx, thumb_job_rx) = mpsc::channel::<(u64, Vec<(i32, String)>)>();
+    let (thumb_tx, thumb_rx) = mpsc::channel::<(u64, i32)>();
+    let thumb_queue = Arc::new((
+        Mutex::new(ThumbWorkQueue::default()),
+        std::sync::Condvar::new(),
+    ));
     {
         let generation = thumb_generation.clone();
+        let queue_pair = thumb_queue.clone();
         std::thread::spawn(move || {
             let data_dir = crate::storage::data_dir();
-            while let Ok((batch, pending)) = thumb_job_rx.recv() {
-                for (id, path) in pending {
-                    if generation.load(std::sync::atomic::Ordering::SeqCst) != batch {
-                        break;
+            let (lock, cvar) = &*queue_pair;
+            loop {
+                let next_job = {
+                    let mut q = lock.lock().unwrap();
+                    loop {
+                        let cur_batch = generation.load(std::sync::atomic::Ordering::SeqCst);
+                        while q.urgent.front().map(|(b, _)| *b != cur_batch).unwrap_or(false) {
+                            q.urgent.pop_front();
+                        }
+                        while q.normal.front().map(|(b, _)| *b != cur_batch).unwrap_or(false) {
+                            q.normal.pop_front();
+                        }
+                        if let Some(item) = q.urgent.pop_front().or_else(|| q.normal.pop_front()) {
+                            break item;
+                        }
+                        q = cvar.wait(q).unwrap();
                     }
-                    ensure_thumbnail(&data_dir, &path);
-                    if generation.load(std::sync::atomic::Ordering::SeqCst) != batch {
-                        break;
-                    }
-                    if thumb_tx.send((batch, id, path)).is_err() {
-                        return;
-                    }
+                };
+                let (batch, job) = next_job;
+                if generation.load(std::sync::atomic::Ordering::SeqCst) != batch {
+                    continue;
+                }
+                let ok = ensure_thumbnail_job(&data_dir, &job);
+                if !ok || generation.load(std::sync::atomic::Ordering::SeqCst) != batch {
+                    continue;
+                }
+                if thumb_tx.send((batch, job.id)).is_err() {
+                    return;
                 }
             }
         });
@@ -166,7 +232,9 @@ fn main() {
     let thumb_rx = Rc::new(RefCell::new(thumb_rx));
     let history_model_for_thumb = history_model.clone();
     let app_weak_for_thumb = app.as_weak();
-    let thumb_job_tx_for_timer = thumb_job_tx.clone();
+    let thumb_queue_for_timer = thumb_queue.clone();
+    let actual_heights_for_thumb = actual_heights.clone();
+    let heights_dirty_for_thumb = heights_dirty.clone();
     let thumb_timer = Timer::default();
     {
         let thumb_rx = thumb_rx.clone();
@@ -174,47 +242,51 @@ fn main() {
         let app_weak_for_thumb = app_weak_for_thumb.clone();
         let generation = thumb_generation.clone();
         let last_view = Cell::new(None);
-        // 记录当前批次已派发过补全的缺失缩略图 id，防止文件缺失时每 50ms 重复入队
+        // 记录当前批次已派发过紧急补全的缩略图 id，防止源文件缺失时每 50ms 重复入队
         let requested_repairs: RefCell<(u64, std::collections::HashSet<i32>)> =
             RefCell::new((0, std::collections::HashSet::new()));
         thumb_timer.start(TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
             let batch = generation.load(std::sync::atomic::Ordering::SeqCst);
-            let mut changed = false;
-            while let Ok((ready_batch, ready_id, _)) = thumb_rx.borrow().try_recv() {
+            let mut ready_ids = std::collections::HashSet::new();
+            while let Ok((ready_batch, ready_id)) = thumb_rx.borrow().try_recv() {
                 if ready_batch == batch {
-                    changed = true;
-                    let mut rep = requested_repairs.borrow_mut();
-                    if rep.0 == batch {
-                        rep.1.remove(&ready_id);
-                    }
+                    ready_ids.insert(ready_id);
                 }
             }
+            let dirty_heights = heights_dirty_for_thumb.replace(false);
             let Some(app) = app_weak_for_thumb.upgrade() else { return };
             let model = app.get_history();
             let visible = app.window().is_visible();
             let top = (-app.get_viewport_y()).max(0.0);
-            let height = app.get_visible_height().max(0.0);
+            let height = app.get_visible_height().max(320.0);
             let view = (top.to_bits(), height.to_bits(), model.row_count(), batch, visible);
-            if !changed && last_view.get() == Some(view) {
+            if ready_ids.is_empty() && !dirty_heights && last_view.get() == Some(view) {
                 return;
             }
             last_view.set(Some(view));
             let data_dir = crate::storage::data_dir();
             let mut y = 0.0_f32;
-            let mut repair_jobs = Vec::new();
-            // 只保留可视区域及上下各一屏的图片；滚出或隐藏面板后释放 model 对图片的引用。
+            let mut urgent_jobs = Vec::new();
+            // 双阈值迟滞（Hysteresis）：
+            // - 进入可视区上下 1.5 屏（load_view）即提前加载纹理；
+            // - 滚出可视区上下 2.5 屏之外（!keep_view）或隐藏面板后才释放纹理，彻底杜绝边界微滚闪烁。
             for idx in 0..model.row_count() {
                 let Some(mut row) = model.row_data(idx) else { continue };
-                let row_height = if row.has_thumbnail { 150.0 } else { 85.0 };
-                let near_view = visible && y + row_height >= top - height && y <= top + height * 2.0;
-                y += row_height + 8.0;
+                let row_height = resolve_card_height(&actual_heights_for_thumb, &row);
+                let item_top = y;
+                let item_bottom = y + row_height;
+                y += row_height + LIST_SPACING;
                 if !row.has_thumbnail { continue; }
-                if !near_view {
+                let load_view =
+                    visible && item_bottom >= top - height * 1.5 && item_top <= top + height * 2.5;
+                let keep_view =
+                    visible && item_bottom >= top - height * 2.5 && item_top <= top + height * 3.5;
+                if !keep_view {
                     if row.thumbnail.size().width > 0 {
                         row.thumbnail = slint::Image::default();
                         history_model_for_thumb.set_row_data(idx, row);
                     }
-                } else if row.thumbnail.size().width == 0 {
+                } else if load_view && (row.thumbnail.size().width == 0 || ready_ids.contains(&row.id)) {
                     if let Some(path) = thumbnail_path(&data_dir, row.blob_path.as_str()) {
                         if path.exists() {
                             if let Ok(img) = slint::Image::load_from_path(&path) {
@@ -228,29 +300,55 @@ fn main() {
                                 rep.1.clear();
                             }
                             if rep.1.insert(row.id) {
-                                repair_jobs.push((row.id, row.blob_path.to_string()));
+                                let src_opt = (!row.thumb_source_path.is_empty())
+                                    .then(|| row.thumb_source_path.to_string());
+                                if src_opt.is_some() || !row.blob_path.starts_with("blobs/file_thumbs/") {
+                                    urgent_jobs.push(ThumbJob {
+                                        id: row.id,
+                                        cache_key: row.blob_path.to_string(),
+                                        source_path: src_opt,
+                                    });
+                                }
                             }
                         }
                     }
                 }
             }
-            if !repair_jobs.is_empty() {
-                let _ = thumb_job_tx_for_timer.send((batch, repair_jobs));
+            if !urgent_jobs.is_empty() {
+                let (lock, cvar) = &*thumb_queue_for_timer;
+                if let Ok(mut q) = lock.lock() {
+                    for job in urgent_jobs {
+                        q.urgent.push_back((batch, job));
+                    }
+                    cvar.notify_one();
+                }
             }
         });
     }
     std::mem::forget(thumb_timer);
 
-    let load_thumbnails_fn: Rc<dyn Fn(Vec<(i32, String)>, bool)> = Rc::new({
+    let load_thumbnails_fn: Rc<dyn Fn(Vec<ThumbJob>, bool)> = Rc::new({
         let generation = thumb_generation.clone();
-        move |pending: Vec<(i32, String)>, reset: bool| {
+        let queue_pair = thumb_queue.clone();
+        move |pending: Vec<ThumbJob>, reset: bool| {
             // 重载时永久淘汰旧批次；翻页追加沿用当前批次，避免丢失前页任务。
-            if reset {
-                generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            }
-            if !pending.is_empty() {
-                let batch = generation.load(std::sync::atomic::Ordering::SeqCst);
-                let _ = thumb_job_tx.send((batch, pending));
+            let batch = if reset {
+                generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+            } else {
+                generation.load(std::sync::atomic::Ordering::SeqCst)
+            };
+            let (lock, cvar) = &*queue_pair;
+            if let Ok(mut q) = lock.lock() {
+                if reset {
+                    q.urgent.clear();
+                    q.normal.clear();
+                }
+                for job in pending {
+                    q.normal.push_back((batch, job));
+                }
+                if !q.normal.is_empty() {
+                    cvar.notify_one();
+                }
             }
         }
     });
@@ -295,6 +393,7 @@ let reload_history_with_mode: Rc<dyn Fn(bool)> = Rc::new({
     let current_category = current_category.clone();
     let selected_id = selected_id.clone();
     let load_thumbs = load_thumbnails_fn.clone();
+    let actual_heights_for_reload = actual_heights.clone();
     let app_weak = app.as_weak();
     move |preserve_view: bool| {
         let query = current_query.borrow().clone();
@@ -314,6 +413,9 @@ let reload_history_with_mode: Rc<dyn Fn(bool)> = Rc::new({
             .borrow()
             .query_items(&query, &category, target_limit, 0)
         {
+            if !keep_pages && actual_heights_for_reload.borrow().len() > 2048 {
+                actual_heights_for_reload.borrow_mut().clear();
+            }
             let pending = fill_model(&history_model, &items);
             loaded_count.set(items.len());
             has_more.set(items.len() >= target_limit);
@@ -322,23 +424,16 @@ let reload_history_with_mode: Rc<dyn Fn(bool)> = Rc::new({
                     app.set_viewport_y(0.0);
                 } else {
                     // 若后台删除/清理使总内容高度缩短，裁剪 viewport_y 防止悬在列表底部之外
-                    let total_h: f32 = if items.is_empty() {
-                        0.0
-                    } else {
-                        items
-                            .iter()
-                            .map(|i| {
-                                if i.kind == crate::clipboard_item::ClipboardKind::Image
-                                    && i.blob_path.is_some()
-                                {
-                                    150.0
-                                } else {
-                                    85.0
-                                }
-                            })
-                            .sum::<f32>()
-                            + (items.len().saturating_sub(1) as f32) * 8.0
-                    };
+                    let count = history_model.row_count();
+                    let mut total_h: f32 = 0.0;
+                    for i in 0..count {
+                        if let Some(r) = history_model.row_data(i) {
+                            total_h += resolve_card_height(&actual_heights_for_reload, &r);
+                        }
+                    }
+                    if count > 1 {
+                        total_h += ((count - 1) as f32) * LIST_SPACING;
+                    }
                     let vis_h = app.get_visible_height().max(0.0);
                     let max_scroll = (total_h - vis_h).max(0.0);
                     let cur_vp = app.get_viewport_y();
@@ -506,6 +601,7 @@ app.on_search_changed(move |query| {
 
     let history_model_for_move = history_model.clone();
     let selected_id_for_move = selected_id.clone();
+    let actual_heights_for_move = actual_heights.clone();
     let app_weak = app.as_weak();
     app.on_move_selection(move |delta| {
         // 从已加载的 model 读取可见项做键盘导航
@@ -525,23 +621,18 @@ app.on_search_changed(move |query| {
         selected_id_for_move.set(id);
         if let Some(app) = app_weak.upgrade() {
             app.set_selected_id(id);
-            // 滚动确保选中项可见：图片项 150px，文本项 85px，间距 8px
-            const IMAGE_ITEM_H: f32 = 150.0;
-            const TEXT_ITEM_H: f32 = 85.0;
-            const SPACING: f32 = 8.0;
-            let has_thumb = history_model_for_move
+            // 滚动确保选中项可见：优先使用 Slint 回传的精确排版高度，零长列表误差
+            let item_h = history_model_for_move
                 .row_data(next)
-                .map(|r| r.has_thumbnail)
-                .unwrap_or(false);
-            let item_h = if has_thumb { IMAGE_ITEM_H } else { TEXT_ITEM_H };
-            // 累加前面所有项高度得到当前项顶部偏移
+                .map(|r| resolve_card_height(&actual_heights_for_move, &r))
+                .unwrap_or(38.0);
             let mut item_top = 0.0;
             for i in 0..next {
                 let h = history_model_for_move
                     .row_data(i)
-                    .map(|r| if r.has_thumbnail { IMAGE_ITEM_H } else { TEXT_ITEM_H })
-                    .unwrap_or(TEXT_ITEM_H);
-                item_top += h + SPACING;
+                    .map(|r| resolve_card_height(&actual_heights_for_move, &r))
+                    .unwrap_or(38.0);
+                item_top += h + LIST_SPACING;
             }
             let item_bottom = item_top + item_h;
             let visible_h = app.get_visible_height() as f32;
@@ -642,6 +733,12 @@ app.on_search_changed(move |query| {
                 if row.id == target_id {
                     let mut new_row = row;
                     new_row.note = SharedString::from(display_note);
+                    new_row.card_height = compute_card_height(
+                        new_row.text.as_str(),
+                        note.as_deref(),
+                        new_row.has_thumbnail,
+                        !new_row.tag_text.is_empty(),
+                    );
                     history_model_for_note.set_row_data(idx, new_row);
                     break;
                 }

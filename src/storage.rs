@@ -23,6 +23,7 @@ impl Storage {
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         let storage = Self { conn };
         storage.init()?;
+        storage.repair_garbled_text_items()?;
         storage.compact_text_duplicates()?;
         Ok(storage)
     }
@@ -108,6 +109,105 @@ impl Storage {
             ON tags(name);
             ",
         )
+    }
+
+    /// 启动自愈：扫描历史库中因外部软件把 UTF-8 CF_HTML/RTF 误塞入 UTF-16LE 产生的乱码记录（如 `敖獲潩...〰〰〰`），
+    /// 能提取出真实文字则原地修复并更新预览与哈希，空片段垃圾记录（无备注）则自动清理。
+    pub fn repair_garbled_text_items(&self) -> rusqlite::Result<()> {
+        use crate::common::{
+            hash_content, sanitize_clipboard_text, short_text, strip_html_tags,
+            CleanedClipboardText,
+        };
+
+        let mut stmt = self.conn.prepare(
+            "SELECT id, kind, text_content, plain_text, note FROM clipboard_items WHERE kind IN ('text', 'html', 'rtf')",
+        )?;
+        let rows: Vec<(i64, String, Option<String>, Option<String>, Option<String>)> = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        for (id, kind, text_content, plain_text, note) in rows {
+            let has_note = note
+                .as_deref()
+                .map(|n| !n.trim().is_empty())
+                .unwrap_or(false);
+            let probe = plain_text
+                .as_deref()
+                .or(text_content.as_deref())
+                .unwrap_or("");
+            let mut outcome = sanitize_clipboard_text(probe);
+
+            // 对于 HTML 记录：若 plain_text 为空或乱码无文字，尝试从原始 HTML 正文剥离标签提取可读文本
+            if kind == "html" {
+                let needs_html_fallback = matches!(outcome, CleanedClipboardText::Discard)
+                    || plain_text
+                        .as_deref()
+                        .map(|p| p.trim().is_empty())
+                        .unwrap_or(true);
+                if needs_html_fallback {
+                    if let Some(tc) = text_content.as_deref() {
+                        let stripped = strip_html_tags(tc);
+                        let trimmed = stripped.trim();
+                        outcome = if trimmed.is_empty() {
+                            CleanedClipboardText::Discard
+                        } else {
+                            CleanedClipboardText::Recovered(trimmed.to_string())
+                        };
+                    }
+                }
+            }
+
+            match outcome {
+                CleanedClipboardText::Valid(_) => {}
+                CleanedClipboardText::Recovered(clean) => {
+                    let new_preview = short_text(&clean);
+                    if kind == "text" {
+                        let new_hash = hash_content("text", &clean);
+                        // 若修复后的正常文本已存在，则删除当前乱码重复项（保留备注在后续 compact 或跳过带备注项）
+                        let conflict: Option<i64> = self
+                            .conn
+                            .query_row(
+                                "SELECT id FROM clipboard_items WHERE kind = 'text' AND hash = ?1 AND id != ?2",
+                                params![new_hash, id],
+                                |r| r.get(0),
+                            )
+                            .optional()?;
+                        if conflict.is_some() {
+                            if !has_note {
+                                self.conn
+                                    .execute("DELETE FROM clipboard_items WHERE id = ?1", params![id])?;
+                            }
+                        } else {
+                            self.conn.execute(
+                                "UPDATE clipboard_items SET preview = ?1, text_content = ?2, plain_text = ?2, hash = ?3 WHERE id = ?4",
+                                params![new_preview, clean, new_hash, id],
+                            )?;
+                        }
+                    } else {
+                        self.conn.execute(
+                            "UPDATE clipboard_items SET preview = ?1, plain_text = ?2 WHERE id = ?3",
+                            params![new_preview, clean, id],
+                        )?;
+                    }
+                }
+                CleanedClipboardText::Discard => {
+                    if !has_note {
+                        self.conn
+                            .execute("DELETE FROM clipboard_items WHERE id = ?1", params![id])?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn compact_text_duplicates(&self) -> rusqlite::Result<()> {
@@ -829,6 +929,54 @@ mod tests {
             ClipboardItem::text("hello".into(), 3000, "h_note".into(), "hello".into());
         s.upsert_synced_item(&remote_cleared).unwrap();
         assert_eq!(s.find_by_hash("h_note").unwrap().unwrap().note, None);
+    }
+
+    #[test]
+    fn repair_garbled_text_items_heals_and_cleans_mojibake_rows() {
+        let s = mem_storage();
+
+        let to_utf16_mojibake = |utf8_cf_html: &str| -> String {
+            let mut b = utf8_cf_html.as_bytes().to_vec();
+            if b.len() % 2 != 0 {
+                b.push(0);
+            }
+            let u16s: Vec<u16> = b
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
+            String::from_utf16_lossy(&u16s)
+        };
+
+        // 1. 含可读正文的乱码 text 记录 -> 应原地还原为真实文字
+        let garbled_with_text = to_utf16_mojibake(
+            "Version:0.9\r\nStartHTML:00000080\r\nStartFragment:00000105\r\n<html><body><!--StartFragment-->192.168.3.2<!--EndFragment--></body></html>",
+        );
+        let item1 = ClipboardItem::text(
+            garbled_with_text.clone(),
+            1000,
+            crate::common::hash_content("text", &garbled_with_text),
+            garbled_with_text,
+        );
+        s.upsert_item(&item1).unwrap();
+
+        // 2. 仅含空标签/图片标签且无备注的乱码记录 -> 应自动清理删除
+        let garbled_empty = to_utf16_mojibake(
+            "Version:0.9\r\nStartHTML:00000080\r\nStartFragment:00000105\r\n<html><body><!--StartFragment--><img src=\"x.png\"/><!--EndFragment--></body></html>",
+        );
+        let item2 = ClipboardItem::text(
+            garbled_empty.clone(),
+            2000,
+            crate::common::hash_content("text", &garbled_empty),
+            garbled_empty,
+        );
+        s.upsert_item(&item2).unwrap();
+
+        s.repair_garbled_text_items().unwrap();
+
+        let all = s.query_items("", "all", 10, 0).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].preview, "192.168.3.2");
+        assert_eq!(all[0].plain_text.as_deref(), Some("192.168.3.2"));
     }
 }
 

@@ -34,6 +34,179 @@ pub fn hash_content(kind: &str, content: &str) -> String {
     hash_bytes(kind, content.as_bytes())
 }
 
+/// 剪贴板文本清洗结果
+#[derive(Debug, PartialEq, Eq)]
+pub enum CleanedClipboardText {
+    /// 正常文本（原样保留）
+    Valid(String),
+    /// 检测到外部程序把 UTF-8 (如 CF_HTML 头 `Version:0.9...`) 误写入 UTF-16LE 槽位导致的乱码，并成功从中提取出真实可读文本
+    Recovered(String),
+    /// 检测到乱码封装（如空 HTML 片段、无文字的 `<img>` 富文本头或二进制垃圾），无有效可见文本，应当丢弃
+    Discard,
+}
+
+/// 检测并修复 Windows 上部分软件将 UTF-8 `CF_HTML` / `RTF` 字节流直接塞进 `CF_UNICODETEXT` 造成的经典双字节错位乱码
+/// （典型特征：`Version:0.9\r\nStartHTML:000000...` 被按 UTF-16LE 解码为 `敖獲潩...〰〰〰`）。
+pub fn sanitize_clipboard_text(text: &str) -> CleanedClipboardText {
+    if text.trim().is_empty() {
+        return CleanedClipboardText::Discard;
+    }
+
+    // 若文本本身已经是裸露的 CF_HTML 协议头（部分程序把 CF_HTML 当纯文本写出）
+    if looks_like_cf_html_header(text) {
+        return match extract_text_from_cf_html(text) {
+            Some(clean) => CleanedClipboardText::Recovered(clean),
+            None => CleanedClipboardText::Discard,
+        };
+    }
+
+    // 尝试将 UTF-16LE 码元还原回原始字节流，检查是否为误塞入 CF_UNICODETEXT 的 UTF-8 CF_HTML / RTF
+    let mut raw_bytes = Vec::with_capacity(text.len() * 2);
+    for u in text.encode_utf16() {
+        raw_bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    while raw_bytes.last() == Some(&0) {
+        raw_bytes.pop();
+    }
+
+    if raw_bytes.starts_with(b"Version:") || raw_bytes.starts_with(b"{\\rtf") {
+        let decoded = String::from_utf8_lossy(&raw_bytes);
+        if looks_like_cf_html_header(&decoded) {
+            return match extract_text_from_cf_html(&decoded) {
+                Some(clean) => CleanedClipboardText::Recovered(clean),
+                None => CleanedClipboardText::Discard,
+            };
+        }
+        if decoded.starts_with("{\\rtf") {
+            return CleanedClipboardText::Discard;
+        }
+    }
+
+    // 过滤含有大量 NUL / 控制字符的损坏二进制内容
+    let bad_ctrl = text
+        .chars()
+        .filter(|&c| c == '\0' || (c.is_control() && !matches!(c, '\n' | '\r' | '\t')))
+        .count();
+    if bad_ctrl > 0 && bad_ctrl * 10 >= text.chars().count().max(1) {
+        return CleanedClipboardText::Discard;
+    }
+
+    CleanedClipboardText::Valid(text.to_string())
+}
+
+fn looks_like_cf_html_header(s: &str) -> bool {
+    let head: String = s.chars().take(256).collect();
+    head.starts_with("Version:")
+        && (head.contains("StartHTML:") || head.contains("StartFragment:"))
+}
+
+/// 从 Windows CF_HTML 协议包或 HTML 片段中提取纯文本（优先截取 StartFragment..EndFragment，剥离标签并解码常见实体）
+pub fn extract_text_from_cf_html(cf_html: &str) -> Option<String> {
+    let fragment = extract_cf_html_fragment(cf_html);
+    let plain = strip_html_tags(fragment);
+    let trimmed = plain.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn extract_cf_html_fragment(s: &str) -> &str {
+    const START_MARKER: &str = "<!--StartFragment-->";
+    const END_MARKER: &str = "<!--EndFragment-->";
+    if let Some(start_idx) = s.find(START_MARKER) {
+        let content_start = start_idx + START_MARKER.len();
+        if let Some(rel_end) = s[content_start..].find(END_MARKER) {
+            return &s[content_start..content_start + rel_end];
+        }
+        return &s[content_start..];
+    }
+
+    // 回退按字节偏移字段 StartFragment:00000123 / EndFragment:00000456 提取
+    let start_off = parse_cf_html_offset(s, "StartFragment:");
+    let end_off = parse_cf_html_offset(s, "EndFragment:");
+    if let (Some(st), Some(ed)) = (start_off, end_off) {
+        if st < ed && ed <= s.len() && s.is_char_boundary(st) && s.is_char_boundary(ed) {
+            return &s[st..ed];
+        }
+    }
+
+    // 去掉头部元数据行，取第一个 '<' 之后的内容
+    s.find('<').map(|i| &s[i..]).unwrap_or("")
+}
+
+fn parse_cf_html_offset(s: &str, key: &str) -> Option<usize> {
+    let pos = s.find(key)? + key.len();
+    let digits: String = s[pos..]
+        .chars()
+        .skip_while(|c| *c == ' ')
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
+}
+
+/// 轻量剥离 HTML 标签并还原常见 HTML 实体，避免把 `<span style="...">` 当作列表预览展示
+pub fn strip_html_tags(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    let mut tag_name = String::new();
+    let mut skip_block: Option<&'static str> = None;
+
+    let mut chars = html.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+                let lower = tag_name.trim().to_ascii_lowercase();
+                if let Some(end_tag) = skip_block {
+                    if lower == format!("/{end_tag}") {
+                        skip_block = None;
+                    }
+                } else if lower.starts_with("style") && !lower.starts_with("style=") {
+                    if lower == "style" || lower.starts_with("style ") {
+                        skip_block = Some("style");
+                    }
+                } else if lower == "script" || lower.starts_with("script ") {
+                    skip_block = Some("script");
+                } else if matches!(
+                    lower.split_whitespace().next().unwrap_or(""),
+                    "br" | "br/" | "/p" | "/div" | "/li" | "/tr" | "/h1" | "/h2" | "/h3"
+                ) && !out.ends_with('\n')
+                {
+                    out.push('\n');
+                }
+                tag_name.clear();
+            } else if tag_name.len() < 24 {
+                tag_name.push(ch);
+            }
+            continue;
+        }
+
+        if ch == '<' {
+            in_tag = true;
+            tag_name.clear();
+            continue;
+        }
+
+        if skip_block.is_none() {
+            out.push(ch);
+        }
+    }
+
+    decode_html_entities(&out)
+}
+
+fn decode_html_entities(s: &str) -> String {
+    s.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
 struct StableSipHasher13 {
     v0: u64,
     v1: u64,
@@ -191,6 +364,48 @@ mod tests {
         let cn_long = "中".repeat(301);
         let expected = format!("{}...", "中".repeat(300));
         assert_eq!(short_text(&cn_long), expected);
+    }
+
+    #[test]
+    fn recovers_or_discards_utf8_cf_html_stuffed_into_utf16le() {
+        // 模拟外部软件把 UTF-8 CF_HTML 字节直接塞入 CF_UNICODETEXT (UTF-16LE) 产生 `敖獲潩...〰〰` 乱码
+        let cf_html = "Version:0.9\r\nStartHTML:00000097\r\nEndHTML:00000180\r\nStartFragment:00000133\r\nEndFragment:00000160\r\n<html><body><!--StartFragment--><span>真实复制的中文内容</span><!--EndFragment--></body></html>";
+        let mut bytes = cf_html.as_bytes().to_vec();
+        if bytes.len() % 2 != 0 {
+            bytes.push(0);
+        }
+        let u16s: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let garbled = String::from_utf16_lossy(&u16s);
+        assert!(garbled.starts_with("敖獲潩"));
+        assert_eq!(
+            sanitize_clipboard_text(&garbled),
+            CleanedClipboardText::Recovered("真实复制的中文内容".to_string())
+        );
+
+        // 若 CF_HTML 内部仅为空标签或图片标签（无可见文字），应直接丢弃
+        let empty_cf_html = "Version:0.9\r\nStartHTML:00000097\r\nStartFragment:00000120\r\n<html><body><!--StartFragment--><img src=\"a.png\"/><!--EndFragment--></body></html>";
+        let mut ebytes = empty_cf_html.as_bytes().to_vec();
+        if ebytes.len() % 2 != 0 {
+            ebytes.push(0);
+        }
+        let eu16s: Vec<u16> = ebytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let garbled_empty = String::from_utf16_lossy(&eu16s);
+        assert_eq!(
+            sanitize_clipboard_text(&garbled_empty),
+            CleanedClipboardText::Discard
+        );
+
+        // 正常中文文本绝不能被误判
+        assert_eq!(
+            sanitize_clipboard_text("你好世界 192.168.3.2"),
+            CleanedClipboardText::Valid("你好世界 192.168.3.2".to_string())
+        );
     }
 
     #[test]

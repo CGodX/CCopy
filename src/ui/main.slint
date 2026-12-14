@@ -11,8 +11,11 @@ export struct HistoryItem {
     thumbnail: image,
     has_thumbnail: bool,
     blob_path: string,
+    thumb_source_path: string,
     // 类型标记文本：为空则不显示标签
     tag_text: string,
+    // 初始预估卡片高度（渲染后由 Slint 将真实排版高度回传 Rust，彻底消除长列表滚动累积误差）
+    card_height: float,
 }
 
 // 分类元数据：由 Rust 侧填充，驱动按钮渲染与键盘循环
@@ -25,7 +28,7 @@ export component MainWindow inherits Window {
     width: 400px;
     height: 560px;
     title: "CCopy";
-    background: #1c1c1e;
+    background: #141418;
     no-frame: true;
     always-on-top: true;
 
@@ -40,6 +43,7 @@ export component MainWindow inherits Window {
     callback panel_opened();
     callback focus_search();
     callback load_more();
+    callback sync_card_height(int, float);
     callback drag_started();
     callback dragged();
     in-out property <string> search_text;
@@ -148,19 +152,19 @@ export component MainWindow inherits Window {
             }
 
             VerticalLayout {
-            padding: 16px;
-            spacing: 14px;
+            padding: 14px;
+            spacing: 10px;
 
             // 标题栏
             Rectangle {
-                height: 36px;
+                height: 32px;
                 background: transparent;
 
                 Text {
-                    x: 0;
+                    x: 2px;
                     text: "CCopy";
                     color: #f5f5f7;
-                    font-size: 20px;
+                    font-size: 18px;
                     font-weight: 700;
                     letter-spacing: -0.02rem;
                     vertical-alignment: center;
@@ -169,11 +173,14 @@ export component MainWindow inherits Window {
 
                 // 固钉按钮
                 Rectangle {
-                    x: parent.width - 108px;
-                    width: 36px;
-                    height: 36px;
-                    border-radius: 10px;
-                    background: pin_area.has-hover ? #3a3a3c : transparent;
+                    x: parent.width - 96px;
+                    width: 30px;
+                    height: 30px;
+                    y: 1px;
+                    border-radius: 8px;
+                    background: root.pinned ? #007aff24 : (pin_area.has-hover ? #2c2c34 : transparent);
+                    border-width: root.pinned ? 1px : 0px;
+                    border-color: #007aff66;
 
                     pin_area := TouchArea {
                         clicked => {
@@ -183,22 +190,23 @@ export component MainWindow inherits Window {
                     }
 
                     Image {
-                        x: 11px;
-                        y: 11px;
+                        x: 8px;
+                        y: 8px;
                         width: 14px;
                         height: 14px;
-                        colorize: root.pinned ? #f5f5f7 : #8e8e93;
+                        colorize: root.pinned ? #5ac8fa : #8e8e93;
                         source: @image-url("../../assets/icons/pin.svg");
                     }
                 }
 
                 // 设置按钮
                 Rectangle {
-                    x: parent.width - 72px;
-                    width: 36px;
-                    height: 36px;
-                    border-radius: 10px;
-                    background: settings_area.has-hover ? #3a3a3c : transparent;
+                    x: parent.width - 63px;
+                    width: 30px;
+                    height: 30px;
+                    y: 1px;
+                    border-radius: 8px;
+                    background: settings_area.has-hover ? #2c2c34 : transparent;
 
                     settings_area := TouchArea {
                         clicked => {
@@ -207,8 +215,8 @@ export component MainWindow inherits Window {
                     }
 
                     Image {
-                        x: 11px;
-                        y: 11px;
+                        x: 8px;
+                        y: 8px;
                         width: 14px;
                         height: 14px;
                         colorize: #8e8e93;
@@ -218,11 +226,12 @@ export component MainWindow inherits Window {
 
                 // 关闭按钮
                 Rectangle {
-                    x: parent.width - 36px;
-                    width: 36px;
-                    height: 36px;
-                    border-radius: 10px;
-                    background: close_area.has-hover ? #3a3a3c : transparent;
+                    x: parent.width - 30px;
+                    width: 30px;
+                    height: 30px;
+                    y: 1px;
+                    border-radius: 8px;
+                    background: close_area.has-hover ? #2c2c34 : transparent;
 
                     close_area := TouchArea {
                         clicked => {
@@ -231,8 +240,8 @@ export component MainWindow inherits Window {
                     }
 
                     Image {
-                        x: 11px;
-                        y: 11px;
+                        x: 8px;
+                        y: 8px;
                         width: 14px;
                         height: 14px;
                         colorize: #8e8e93;
@@ -243,19 +252,29 @@ export component MainWindow inherits Window {
 
             // 搜索栏
             search_area := Rectangle {
-                height: 38px;
+                height: 36px;
                 border-radius: 10px;
-                background: #2c2c2e;
+                background: #1d1d23;
                 border-width: 1px;
-                border-color: #3a3a3c;
+                border-color: search_input.has-focus ? #007affaa : #2e2e36;
+
+                if search_input.text == "": Text {
+                    x: 12px;
+                    width: parent.width - 42px;
+                    height: 100%;
+                    vertical-alignment: center;
+                    text: "搜索历史记录（备注匹配优先）…";
+                    color: #63636a;
+                    font-size: 13px;
+                }
 
                 search_input := TextInput {
                     height: 100%;
-                    x: 14px;
-                    width: parent.width - 44px;
+                    x: 12px;
+                    width: parent.width - 42px;
                     vertical-alignment: center;
                     text <=> root.search_text;
-                    font-size: 14px;
+                    font-size: 13.5px;
                     color: #f5f5f7;
                     edited => {
                         root.search_changed(self.text);
@@ -335,14 +354,16 @@ export component MainWindow inherits Window {
 
             // 分类标签栏
             HorizontalLayout {
-                height: 32px;
-                spacing: 8px;
+                height: 28px;
+                spacing: 6px;
 
                 for cat in root.categories: Rectangle {
-                    min-width: 56px;
-                    height: 32px;
-                    border-radius: 16px;
-                    background: root.selected_category == cat.id ? #007aff : (cat_touch.has-hover ? #3a3a3c : #2c2c2e);
+                    min-width: 52px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: root.selected_category == cat.id ? #007aff : (cat_touch.has-hover ? #2e2e36 : #202026);
+                    border-width: 1px;
+                    border-color: root.selected_category == cat.id ? #0a84ff : #2e2e36;
 
                     cat_touch := TouchArea {
                         clicked => {
@@ -352,14 +373,14 @@ export component MainWindow inherits Window {
                     }
 
                     HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
+                        padding-left: 12px;
+                        padding-right: 12px;
                         spacing: 4px;
 
                         Text {
                             text: cat.label;
-                            color: root.selected_category == cat.id ? #ffffff : #aeaeb2;
-                            font-size: 13px;
+                            color: root.selected_category == cat.id ? #ffffff : #a1a1aa;
+                            font-size: 12.5px;
                             font-weight: root.selected_category == cat.id ? 600 : 400;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -370,9 +391,9 @@ export component MainWindow inherits Window {
 
             // 空状态提示
             if root.history.length == 0: Text {
-                text: "复制一段文本后，按 Alt+V 在这里选择历史记录。";
+                text: "复制一段文本或截图后，按 Alt+V 在这里选择历史记录。";
                 color: #6e6e73;
-                font-size: 14px;
+                font-size: 13.5px;
                 wrap: word-wrap;
                 vertical-alignment: center;
                 horizontal-alignment: center;
@@ -382,22 +403,43 @@ export component MainWindow inherits Window {
             // 历史记录列表：使用 ScrollView + VerticalLayout 保持不等高条目精确坐标，
             // 图片纹理由 Rust 侧按可视区动态加载/卸载以控制内存占用
             history_view := ScrollView {
-                viewport-width: 368px;
+                viewport-width: 372px;
                 viewport-y <=> root.viewport-y;
 
                 VerticalLayout {
-                    width: 368px;
-                    spacing: 8px;
+                    width: 372px;
+                    spacing: 6px;
                     alignment: start;
 
                     for item[index] in root.history: Rectangle {
-                        width: 368px;
-                        height: item.has_thumbnail ? 150px : 85px;
-                        border-radius: 12px;
-                        // 苹果风格：用微妙边框代替纯色块
+                        property <int> bound_id: item.id;
+                        property <length> actual_height: item.has_thumbnail
+                            ? 132px
+                            : clamp(text_card_layout.preferred-height, 38px, item.note != "" ? 89px : 69px);
+
+                        width: 372px;
+                        height: self.actual_height;
+                        border-radius: 10px;
+                        clip: true;
                         border-width: 1px;
-                        border-color: item.id == root.selected_id ? #007aff40 : #3a3a3c;
-                        background: item.id == root.selected_id ? #007aff15 : (touch.has-hover ? #2c2c2e : #1c1c1e);
+                        border-color: item.id == root.selected_id ? #0a84ffbb : (touch.has-hover ? #3e3e4a : #26262e);
+                        background: item.id == root.selected_id ? #0a84ff1f : (touch.has-hover ? #212128 : #19191f);
+
+                        init => {
+                            if (self.bound_id > 0 && self.actual_height >= 38px) {
+                                root.sync_card_height(self.bound_id, self.actual_height / 1px);
+                            }
+                        }
+                        changed bound_id => {
+                            if (self.bound_id > 0 && self.actual_height >= 38px) {
+                                root.sync_card_height(self.bound_id, self.actual_height / 1px);
+                            }
+                        }
+                        changed actual_height => {
+                            if (self.bound_id > 0 && self.actual_height >= 38px) {
+                                root.sync_card_height(self.bound_id, self.actual_height / 1px);
+                            }
+                        }
 
                         touch := TouchArea {
                             clicked => {
@@ -405,147 +447,208 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // 缩略图
+                        // ===== 图片 / 图片文件预览卡片 =====
                         if item.has_thumbnail: Rectangle {
                             x: 3px;
                             y: 3px;
-                            width: 300px - 6px;
-                            height: 150px - 6px;
-                            border-radius: 8px;
+                            width: parent.width - 6px;
+                            height: parent.height - 6px;
+                            border-radius: 7px;
                             clip: true;
-                            background: #2c2c2e;
+                            background: #22222a;
 
                             Image {
-                                width: 300px - 6px;
-                                height: 150px - 6px;
+                                width: parent.width;
+                                height: parent.height;
                                 source: item.thumbnail;
                                 image-fit: cover;
                             }
-                        }
 
-                        VerticalLayout {
-                            padding: 8px;
-                            spacing: 0px;
-                            alignment: space-between;
+                            // 左上角紧凑悬浮信息胶囊（类型 + 尺寸/文件名）
+                            Rectangle {
+                                x: 7px;
+                                y: 7px;
+                                height: 22px;
+                                width: min(parent.width - 84px, thumb_meta_layout.preferred-width);
+                                border-radius: 6px;
+                                background: #0e0e13d6;
+                                border-width: 1px;
+                                border-color: #ffffff22;
 
-                            // 标签与正文同一行：标签在前，正文跟随
-                            HorizontalLayout {
-                                spacing: 2px;
+                                thumb_meta_layout := HorizontalLayout {
+                                    padding-left: 7px;
+                                    padding-right: 8px;
+                                    spacing: 5px;
 
-                                // 类型标签：文件/图片项显示，与正文区分
-                                if item.tag_text != "" : Rectangle {
-                                    height: 18px;
-                                    width: tag_label.preferred-width + 12px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: 4px;
-                                    background: #0a84ff30;
-                                    border-width: 1px;
-                                    border-color: #0a84ff80;
-
-                                    tag_label := Text {
-                                        x: 6px;
+                                    if item.tag_text != "": Text {
+                                        horizontal-stretch: 0;
                                         text: item.tag_text;
                                         color: #5ac8fa;
                                         font-size: 11px;
-                                        font-weight: 600;
+                                        font-weight: 700;
                                         vertical-alignment: center;
-                                        horizontal-alignment: left;
+                                    }
+
+                                    if item.text != "": Text {
+                                        horizontal-stretch: 1;
+                                        text: item.text;
+                                        color: #f2f2f7;
+                                        font-size: 11.5px;
+                                        vertical-alignment: center;
+                                        overflow: elide;
                                     }
                                 }
+                            }
 
-                                // 正文：stretch 填满标签之后的剩余宽度，超长内容自动换行
-                                Rectangle {
-                                    // 不设 width，HorizontalLayout 默认 stretch 填满剩余空间
-                                    border-radius: 3px;
-                                    background: item.has_thumbnail ? #00000099 : transparent;
+                            // 左下角备注悬浮胶囊
+                            if item.note != "": Rectangle {
+                                x: 7px;
+                                y: parent.height - 27px;
+                                height: 20px;
+                                width: min(parent.width - 20px, thumb_note_txt.preferred-width + 14px);
+                                border-radius: 5px;
+                                background: #0e0e13dc;
+                                border-width: 1px;
+                                border-color: #ffffff1a;
 
-                                    visible: item.text != "";
+                                thumb_note_txt := Text {
+                                    x: 7px;
+                                    width: parent.width - 14px;
+                                    height: 100%;
+                                    text: "备注 · " + item.note;
+                                    color: #e4e4e7;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
 
-                                    body_text := Text {
-                                        y: 0px;
-                                        x: 4px;
-                                        width: parent.width - 40px;
-                                        height: (item.note != "" ? 3 : 4) * (17px);
+                        // ===== 文本 / 普通文件紧凑卡片（由 Slint 真实排版高度自适应，零多余留白） =====
+                        text_card_layout := VerticalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            visible: !item.has_thumbnail;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 9px;
+                            padding-bottom: 9px;
+                            spacing: 4px;
+
+                            Rectangle {
+                                clip: true;
+                                vertical-stretch: 1;
+                                preferred-height: min(51px, row_line_layout.preferred-height);
+
+                                row_line_layout := HorizontalLayout {
+                                    width: 100%;
+                                    spacing: 7px;
+
+                                    if item.tag_text != "": Rectangle {
+                                        horizontal-stretch: 0;
+                                        width: file_tag_label.preferred-width + 10px;
+                                        height: 19px;
+                                        border-radius: 4px;
+                                        background: #0a84ff26;
+                                        border-width: 1px;
+                                        border-color: #0a84ff66;
+
+                                        file_tag_label := Text {
+                                            width: 100%;
+                                            height: 100%;
+                                            text: item.tag_text;
+                                            color: #5ac8fa;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        max-height: 51px;
                                         text: item.text;
-                                        color: #f5f5f7;
-                                        font-size: 14px;
+                                        color: #f2f2f7;
+                                        font-size: 13px;
                                         font-weight: 400;
                                         horizontal-alignment: left;
-                                        // 按字符换行：保证超长 URL 也能断行显示，中文英文均适用
+                                        vertical-alignment: center;
                                         wrap: char-wrap;
-                                        overflow: clip;
+                                        overflow: elide;
                                     }
                                 }
                             }
 
-                            // 备注：图片项同样加背景
-                            if item.note != "": Rectangle {
-                                border-radius: 3px;
-                                background: item.has_thumbnail ? #00000099 : transparent;
-
-                                note_text := Text {
-                                    x: 4px;
-                                    width: parent.width - 8px;
-                                    height: 22px;
-                                    text: item.note;
-                                    color: item.has_thumbnail ? #c7c7cc : #6e6e73;
-                                    font-size: 12px;
-                                    horizontal-alignment: left;
-                                    wrap: char-wrap;
-                                    overflow: clip;
-                                }
+                            if item.note != "": Text {
+                                height: 16px;
+                                text: "备注 · " + item.note;
+                                color: #8e8e98;
+                                font-size: 11.5px;
+                                horizontal-alignment: left;
+                                vertical-alignment: center;
+                                overflow: elide;
                             }
                         }
 
-                        // 编辑备注按钮
+                        // ===== 悬停操作胶囊：单行卡片自动垂直居中，多行/图片卡片贴右上角 =====
                         Rectangle {
-                            x: parent.width - 35px;
-                            y: 8px;
-                            width: 26px;
-                            height: 26px;
+                            x: parent.width - 58px;
+                            y: parent.height <= 48px ? (parent.height - 24px) / 2 : 8px;
+                            width: 50px;
+                            height: 24px;
                             visible: touch.has-hover || note_btn.has-hover || delete_btn.has-hover;
-                            background: note_btn.has-hover ? #3a3a3c : transparent;
-                            border-radius: 13px;
+                            background: #16161cf0;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: #383844;
 
-                            note_btn := TouchArea {
-                                clicked => {
-                                    root.open_edit_note(index);
+                            Rectangle {
+                                x: 1px;
+                                y: 1px;
+                                width: 23px;
+                                height: 22px;
+                                border-radius: 5px;
+                                background: note_btn.has-hover ? #32323e : transparent;
+
+                                note_btn := TouchArea {
+                                    clicked => {
+                                        root.open_edit_note(index);
+                                    }
+                                }
+
+                                Image {
+                                    x: 4.5px;
+                                    y: 4px;
+                                    width: 14px;
+                                    height: 14px;
+                                    colorize: note_btn.has-hover ? #ffffff : #c7c7d0;
+                                    source: @image-url("../../assets/icons/edit-3.svg");
                                 }
                             }
 
-                            Image {
-                                x: 6px;
-                                y: 6px;
-                                width: 14px;
-                                height: 14px;
-                                colorize: #8e8e93;
-                                source: @image-url("../../assets/icons/edit-3.svg");
-                            }
-                        }
+                            Rectangle {
+                                x: 26px;
+                                y: 1px;
+                                width: 23px;
+                                height: 22px;
+                                border-radius: 5px;
+                                background: delete_btn.has-hover ? #4a2028 : transparent;
 
-                        // 删除按钮
-                        Rectangle {
-                            x: parent.width - 35px;
-                            y: 40px;
-                            width: 26px;
-                            height: 26px;
-                            visible: touch.has-hover || delete_btn.has-hover || note_btn.has-hover;
-                            background: delete_btn.has-hover ? #3a3a3c : transparent;
-                            border-radius: 13px;
-
-                            delete_btn := TouchArea {
-                                clicked => {
-                                    root.item_deleted(item.id);
+                                delete_btn := TouchArea {
+                                    clicked => {
+                                        root.item_deleted(item.id);
+                                    }
                                 }
-                            }
 
-                            Image {
-                                x: 6px;
-                                y: 6px;
-                                width: 14px;
-                                height: 14px;
-                                colorize: #8e8e93;
-                                source: @image-url("../../assets/icons/trash.svg");
+                                Image {
+                                    x: 4.5px;
+                                    y: 4px;
+                                    width: 14px;
+                                    height: 14px;
+                                    colorize: delete_btn.has-hover ? #ff6961 : #c7c7d0;
+                                    source: @image-url("../../assets/icons/trash.svg");
+                                }
                             }
                         }
                     }

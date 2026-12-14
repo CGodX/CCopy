@@ -47,7 +47,7 @@
         <div class="hero-copy reveal is-visible">
           <div class="version-pill">
             <span class="pulse-dot"></span>
-            <span id="hero-version">最新版本 v0.4.9</span>
+            <span id="hero-version">最新版本 v0.4.10</span>
             <span class="sep">·</span>
             <span>Windows &amp; macOS 原生</span>
           </div>
@@ -330,7 +330,7 @@
         <div class="section-head reveal">
           <span class="eyebrow">DOWNLOAD</span>
           <h2>下载安装</h2>
-          <p id="download-subtitle">当前最新稳定版 <strong id="latest-tag">v0.4.9</strong>，自动匹配 GitHub Releases 与 Gitee 国内镜像直链。</p>
+          <p id="download-subtitle">当前最新稳定版 <strong id="latest-tag">v0.4.10</strong>，自动匹配 GitHub Releases 与 Gitee 国内镜像直链。</p>
         </div>
 
         <div class="download-grid">
@@ -380,6 +380,21 @@
 
         <div class="changelog-list">
           <article class="release-item is-latest spotlight-card reveal">
+            <div class="release-meta">
+              <span class="release-tag">v0.4.10</span>
+              <span class="release-date">2026-12</span>
+            </div>
+            <div class="release-body">
+              <h3>紧凑卡片 UI 重构、图片文件预览与乱码自愈</h3>
+              <ul>
+                <li>全新紧凑自适应卡片布局：单行/多行按内容高度紧致排版，<code>560px</code> 高清全宽图片预览与悬浮操作胶囊，消除多余留白与悬停跳动。</li>
+                <li>支持图片文件缩略图预览：复制本地图片文件自动生成并缓存缩略图，长列表采用 Slint 真实高度同步 + 双阈值迟滞释放 + 可视区优先插队队列，彻底解决靠后位置图片闪烁与缺失。</li>
+                <li>剪贴板错位乱码拦截与启动自愈：自动识别并还原 UTF-8 <code>CF_HTML</code> 误写进 UTF-16LE 槽位产生的双字节乱码，实时清洗并自动修复存量历史记录。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="release-item spotlight-card reveal">
             <div class="release-meta">
               <span class="release-tag">v0.4.9</span>
               <span class="release-date">2026-12</span>
