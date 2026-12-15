@@ -10,6 +10,9 @@ before-packaging-command = "cargo build --release"
 formats = ["nsis", "dmg"]
 icons = ["packager/icon.ico", "packager/icon.icns"]
 
+[package.metadata.packager.macos]
+info-plist-path = "packager/Info.plist"
+
 [package.metadata.packager.nsis]
 appdata-paths = ["$APPDATA/CCopy"]
 installer-mode = "perMachine"

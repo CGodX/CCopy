@@ -63,10 +63,16 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          from pathlib import Path
 
-          with open("Cargo.toml", "a", encoding="utf-8") as manifest:
-              identity = json.dumps(os.environ["APPLE_SIGNING_IDENTITY"], ensure_ascii=False)
-              manifest.write(f"\n[package.metadata.packager.macos]\nsigning-identity = {identity}\n")
+          manifest = Path("Cargo.toml")
+          source = manifest.read_text(encoding="utf-8")
+          identity = json.dumps(os.environ["APPLE_SIGNING_IDENTITY"], ensure_ascii=False)
+          header = "[package.metadata.packager.macos]\n"
+          manifest.write_text(
+              source.replace(header, f"{header}signing-identity = {identity}\n", 1),
+              encoding="utf-8",
+          )
           PY
           cargo packager --release --formats dmg
 
@@ -79,6 +85,7 @@ jobs:
           trap 'hdiutil detach "$mount_dir" >/dev/null && rmdir "$mount_dir"' EXIT
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$1"
           codesign --verify --deep --strict --verbose=2 "$mount_dir/CCopy.app"
+          test "$(plutil -extract LSUIElement raw "$mount_dir/CCopy.app/Contents/Info.plist")" = true
           xcrun stapler validate "$mount_dir/CCopy.app"
           spctl --assess --type execute --verbose=2 "$mount_dir/CCopy.app"
 
