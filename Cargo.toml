@@ -1,6 +1,6 @@
 [package]
 name = "ccopy"
-version = "0.4.12"
+version = "0.4.11"
 edition = "2021"
 
 [package.metadata.packager]
