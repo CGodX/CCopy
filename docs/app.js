@@ -416,6 +416,18 @@
     });
   }
 
+  // 与 README 徽章使用同一统计源。单个指标不可用时保留链接和占位符。
+  document.querySelectorAll('[data-stat]').forEach(async (el) => {
+    try {
+      const response = await fetch(`https://img.shields.io/github/${el.dataset.stat}.json`);
+      if (!response.ok) return;
+      const { message } = await response.json();
+      if (/^\d[\d,.]*[kmb]?$/i.test(message)) el.textContent = message;
+    } catch {
+      el.title = '统计暂时不可用，点击前往 GitHub 查看';
+    }
+  });
+
   const GITEE_LATEST = 'https://gitee.com/api/v5/repos/ccgod/CCopy/releases/latest';
   const GITHUB_LATEST = 'https://api.github.com/repos/CGodX/CCopy/releases/latest';
 
@@ -423,10 +435,11 @@
     if (!data || !data.tag_name) return false;
     const tag = data.tag_name.startsWith('v') ? data.tag_name : `v${data.tag_name}`;
 
-    const heroVersion = document.getElementById('hero-version');
-    const latestTag = document.getElementById('latest-tag');
-    if (heroVersion) heroVersion.textContent = `最新版本 ${tag}`;
-    if (latestTag) latestTag.textContent = tag;
+    // 镜像可能稍晚更新，版本以 GitHub 为准。
+    if (source === 'github') {
+      document.getElementById('hero-version').textContent = tag;
+      document.getElementById('latest-tag').textContent = tag;
+    }
 
     const assets = Array.isArray(data.assets) ? data.assets : [];
     const winAsset = assets.find((a) => a.name && a.name.endsWith('-setup.exe'));
@@ -438,14 +451,6 @@
     if (winAsset && winAsset.browser_download_url) {
       const btn = document.getElementById(winBtnId);
       if (btn) btn.href = winAsset.browser_download_url;
-      if (source === 'gitee') {
-        const heroBtn = document.getElementById('hero-download-btn');
-        if (heroBtn) {
-          heroBtn.href = winAsset.browser_download_url;
-          heroBtn.setAttribute('target', '_blank');
-          heroBtn.setAttribute('rel', 'noopener');
-        }
-      }
     }
     if (macAsset && macAsset.browser_download_url) {
       const btn = document.getElementById(macBtnId);

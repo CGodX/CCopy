@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CCopy — 轻量级剪贴板历史工具</title>
+  <title>CCopy · Windows 与 macOS 剪贴板历史工具</title>
   <meta name="description" content="使用 Rust + Slint 构建的轻量级剪贴板历史工具，支持文本、图片、文件记录、备注保护、纯键盘导航与 WebDAV 多端同步。" />
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
   <link rel="stylesheet" href="./style.css" />
@@ -26,7 +26,7 @@
       <nav class="nav" aria-label="主导航">
         <a href="#playground">交互体验</a>
         <a href="#features">核心能力</a>
-        <a href="#sync">同步架构</a>
+        <a href="#sync">多端同步</a>
         <a href="#download">下载</a>
         <a href="#changelog">更新记录</a>
       </nav>
@@ -47,61 +47,50 @@
         <div class="hero-copy reveal is-visible">
           <div class="version-pill">
             <span class="pulse-dot"></span>
-            <span id="hero-version">最新版本 v0.4.10</span>
+            <span id="hero-version">v0.4.12</span>
             <span class="sep">·</span>
-            <span>Windows &amp; macOS 原生</span>
+            <span>Windows &amp; macOS</span>
           </div>
           <h1 class="hero-title">
-            <span class="line">随手复制，</span>
-            <span class="line gradient-text">一秒空间唤回。</span>
+            <span class="line">复制过的内容，</span>
+            <span class="line">按 <kbd>Alt</kbd> + <kbd>V</kbd> 找回。</span>
           </h1>
           <p class="hero-desc">
-            用 Rust 与 Slint 打造的毫秒级桌面剪贴板中枢。自动捕获文本、高清截图与文件，在光标旁以原生暗色浮窗弹出，支持备注永久豁免与 WebDAV 多端增量同步。
+            CCopy 在本机保存剪贴板历史。用关键词搜索文字和备注，预览截图，按 Enter 将选中内容放回剪贴板。需要跨设备使用时，可开启 WebDAV 同步。
           </p>
           <div class="hero-cta">
-            <a class="btn-primary btn-lg magnetic" id="hero-download-btn" href="#download">
+            <a class="btn-primary btn-lg magnetic" href="#download">
               <span class="btn-shine"></span>
-              <span>下载 Windows 安装包</span>
+              <span>下载 CCopy</span>
             </a>
             <a class="btn-secondary btn-lg magnetic" href="#playground">
-              <span>在线体验 Alt + V</span>
+              <span>在线体验</span>
             </a>
           </div>
 
-          <div class="metrics-row">
-            <div class="metric-item">
-              <strong data-count="300" data-suffix="px">300px</strong>
-              <span>异步缩略图流水线</span>
-            </div>
-            <div class="metric-item">
-              <strong data-count="15" data-prefix="~" data-suffix=" MB">~15 MB</strong>
-              <span>原生单文件体积</span>
-            </div>
-            <div class="metric-item">
-              <strong>SQLite</strong>
-              <span>全量本地持久化</span>
-            </div>
-          </div>
+          <nav class="metrics-row" aria-label="GitHub 项目统计">
+            <a href="https://github.com/CGodX/CCopy/releases" title="GitHub 所有发行版的附件下载次数，不含 Gitee">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+              <strong data-stat="downloads/CGodX/CCopy/total">—</strong>
+              <span>GitHub 累计下载</span>
+            </a>
+            <a href="https://github.com/CGodX/CCopy/stargazers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5 1.2-7-5-5 7-1Z"/></svg>
+              <strong data-stat="stars/CGodX/CCopy">—</strong>
+              <span>GitHub Stars</span>
+            </a>
+            <a href="https://github.com/CGodX/CCopy/forks">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="5" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="12" cy="19" r="2.5"/><path d="M5 8v2q0 2 2 2h10q2 0 2-2V8m-7 4v4"/></svg>
+              <strong data-stat="forks/CGodX/CCopy">—</strong>
+              <span>GitHub Forks</span>
+            </a>
+          </nav>
         </div>
 
         <!-- 3D 交互视窗舞台 -->
         <div class="hero-showcase reveal is-visible" id="hero-stage">
           <div class="stage-tilt" id="stage-tilt">
             <div class="stage-glow"></div>
-
-            <!-- 悬浮 3D 空间卡片 -->
-            <div class="orbit-chip chip-1" aria-hidden="true">
-              <span class="chip-dot blue"></span>
-              <span>Alt + V 光标定位</span>
-            </div>
-            <div class="orbit-chip chip-2" aria-hidden="true">
-              <span class="chip-dot green"></span>
-              <span>WebDAV LWW 同步</span>
-            </div>
-            <div class="orbit-chip chip-3" aria-hidden="true">
-              <span class="chip-dot cyan"></span>
-              <span>F2 备注永久保护</span>
-            </div>
 
             <div class="window-frame">
               <div class="window-sheen" id="window-sheen"></div>
@@ -111,7 +100,7 @@
                 </div>
                 <div class="preview-tabs" role="tablist" aria-label="界面预览切换">
                   <button class="preview-tab is-active" type="button" role="tab" aria-selected="true" data-preview="main">主面板</button>
-                  <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="settings">设置与同步</button>
+                  <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="settings">通用设置</button>
                 </div>
               </div>
               <div class="preview-stage">
@@ -129,7 +118,7 @@
       <div class="container">
         <div class="section-head reveal">
           <span class="eyebrow">INTERACTIVE DEMO</span>
-          <h2>直接在这里体验 CCopy 的键盘流</h2>
+          <h2>试试搜索和粘贴</h2>
           <p>试试在右侧列表点击、输入关键词过滤、切换分类，或使用 <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> 直接把内容“贴”进左侧终端。</p>
         </div>
 
@@ -185,8 +174,8 @@
       <div class="container">
         <div class="section-head reveal">
           <span class="eyebrow">ARCHITECTURE &amp; CRAFT</span>
-          <h2>为高强度工作流打磨的每一处细节</h2>
-          <p>双阶段异步采集、像素指纹防回环与可视区纹理卸载，兼顾极速响应与长期稳定。</p>
+          <h2>管理剪贴板历史</h2>
+          <p>历史记录保存在本机。你可以为常用内容加备注，也可以选择哪些记录跟随设备同步。</p>
         </div>
 
         <div class="bento-grid">
@@ -194,40 +183,40 @@
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15l3-3 3 3 4-5 3 4"/></svg>
             </div>
-            <h3>双阶段图片流水线 &amp; 可视区内存控制</h3>
-            <p>剪贴板监听线程只做毫秒级内存抓取，PNG 编码、300px 缩略图生成与原子落盘全部交由后台线程异步完成，连续多张截图零丢失；浏览长列表时仅保留可视区 ±1 屏纹理，隐藏面板自动释放内存。</p>
+            <h3>直接预览截图和图片文件</h3>
+            <p>连续截图时，CCopy 在后台生成缩略图。浏览长列表时优先加载当前可见的图片，隐藏面板后释放预览占用的内存。</p>
           </article>
 
           <article class="bento-card spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             </div>
-            <h3>多层防回环守卫</h3>
-            <p>结合系统剪贴板序号、256 像素 RGB 抽样指纹与写回窗口，彻底杜绝循环复制与误吞截图。</p>
+            <h3>减少重复记录</h3>
+            <p>通过剪贴板序号和图片指纹识别刚刚粘贴的内容，避免它再次出现在历史列表里。</p>
           </article>
 
           <article class="bento-card spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </div>
-            <h3>备注豁免与置顶搜索</h3>
-            <p>按 <kbd>F2</kbd> 为重要片段加备注，自动清理永久豁免；搜索时备注命中自动排在最前。</p>
+            <h3>用备注保留常用内容</h3>
+            <p>按 <kbd>F2</kbd> 为重要片段加备注，自动清理时会保留这些记录。搜索时，匹配备注的内容优先显示。</p>
           </article>
 
           <article class="bento-card spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
             </div>
-            <h3>纯键盘光标定位</h3>
-            <p>自动读取焦点编辑框光标坐标并防遮挡钳位；<kbd>Enter</kbd> 自动释放残留修饰键并精确回贴。</p>
+            <h3>在光标旁粘贴</h3>
+            <p>Windows 下可在光标附近打开面板。按 <kbd>Enter</kbd> 将选中的内容粘贴到原窗口。</p>
           </article>
 
           <article class="bento-card bento-wide spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m8 17 4 4 4-4"/></svg>
             </div>
-            <h3>WebDAV 增量同步 &amp; 双源极速更新</h3>
-            <p>接入坚果云等标准 WebDAV 服务，基于 ETag 缓存增量拉取与 LWW 冲突合并，支持清空备注同步与限流退避；内置更新检查优先走 Gitee 国内镜像，失败自动降级 GitHub。</p>
+            <h3>在不同设备间同步</h3>
+            <p>在设置中接入坚果云等 WebDAV 服务。CCopy 只拉取有变化的记录，同一条记录发生冲突时保留更新时间较晚的版本。</p>
           </article>
         </div>
       </div>
@@ -237,8 +226,8 @@
     <section id="sync" class="section">
       <div class="container two-col">
         <div class="panel-box spotlight-card reveal">
-          <h3>WebDAV 多端同步拓扑</h3>
-          <p class="box-desc">由「仅同步标记内容」与「同步图片」两个正交开关控制，配合 ETag 缓存大幅降低请求频率。</p>
+          <h3>WebDAV 同步范围</h3>
+          <p class="box-desc">开启「仅同步标记内容」后，只同步带备注的记录。下表假设已开启「同步图片」。关闭后，所有图片都不会同步。</p>
 
           <!-- 动态数据流 SVG -->
           <div class="sync-diagram" aria-hidden="true">
@@ -284,24 +273,21 @@
             <table>
               <thead>
                 <tr>
-                  <th>内容类型</th>
-                  <th>仅标记=开 + 图片=开</th>
-                  <th>仅标记=开 + 图片=关</th>
-                  <th>仅标记=关 + 图片=开</th>
+                  <th>同步范围</th>
+                  <th>文本和文件记录</th>
+                  <th>图片</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>文本 / 文件</td>
-                  <td><span class="badge badge-blue">需有备注</span></td>
-                  <td><span class="badge badge-blue">需有备注</span></td>
+                  <td>全部内容</td>
+                  <td><span class="badge badge-green">全部同步</span></td>
                   <td><span class="badge badge-green">全部同步</span></td>
                 </tr>
                 <tr>
-                  <td>图片</td>
+                  <td>仅同步标记内容</td>
                   <td><span class="badge badge-blue">需有备注</span></td>
-                  <td><span class="badge badge-muted">不同步</span></td>
-                  <td><span class="badge badge-green">全部同步</span></td>
+                  <td><span class="badge badge-blue">需有备注</span></td>
                 </tr>
               </tbody>
             </table>
@@ -310,11 +296,11 @@
 
         <div class="panel-box spotlight-card reveal">
           <h3>全键盘快捷键一览</h3>
-          <p class="box-desc">无需鼠标即可完成检索、分类、备注编辑、删除与粘贴。</p>
+          <p class="box-desc">macOS 上用 Option + V 打开面板，选好记录后在目标窗口按 ⌘ + V 粘贴。</p>
           <ul class="shortcut-list">
             <li><span>唤起历史面板（支持自定义录制）</span><kbd>Alt + V</kbd></li>
             <li><span>在历史列表中上下移动焦点</span><kbd>↑ / ↓</kbd></li>
-            <li><span>粘贴选中项到原窗口</span><kbd>Enter</kbd></li>
+            <li><span>恢复到剪贴板（Windows 自动粘贴）</span><kbd>Enter</kbd></li>
             <li><span>循环切换分类筛选</span><kbd>Alt + ← / →</kbd></li>
             <li><span>编辑当前选中项备注</span><kbd>F2</kbd></li>
             <li><span>删除选中记录（搜索框有字时删字）</span><kbd>Del</kbd></li>
@@ -330,7 +316,7 @@
         <div class="section-head reveal">
           <span class="eyebrow">DOWNLOAD</span>
           <h2>下载安装</h2>
-          <p id="download-subtitle">当前最新稳定版 <strong id="latest-tag">v0.4.10</strong>，自动匹配 GitHub Releases 与 Gitee 国内镜像直链。</p>
+          <p id="download-subtitle"><strong id="latest-tag">v0.4.12</strong> · 选择适合你设备的安装包，可从 GitHub 或 Gitee 下载。</p>
         </div>
 
         <div class="download-grid">
@@ -340,7 +326,7 @@
               <span class="dl-format">NSIS 安装包 (.exe)</span>
             </div>
             <h3>Windows 桌面版</h3>
-            <p>支持 Windows 10 / 11，内嵌托盘图标、开机自启动、全局热键录制与静默自动更新。</p>
+            <p>运行安装包后，从系统托盘打开设置。支持 Windows 10 和 11，可自定义全局快捷键、开机自启和自动清理规则。</p>
             <div class="dl-actions">
               <a id="dl-win-gitee" class="btn-primary magnetic" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener">Gitee 镜像下载</a>
               <a id="dl-win-github" class="btn-secondary magnetic" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
@@ -349,11 +335,11 @@
 
           <div class="download-card spotlight-card reveal">
             <div class="dl-meta">
-              <span class="dl-platform">macOS</span>
+              <span class="dl-platform">macOS（Apple 芯片）</span>
               <span class="dl-format">磁盘映像 (.dmg)</span>
             </div>
             <h3>macOS 桌面版</h3>
-            <p>由 CI 流水线同步构建产出 DMG 安装包，支持从 GitHub 或 Gitee Releases 直接下载。</p>
+            <p>打开 DMG，将 CCopy 拖到「应用程序」。从菜单栏打开设置。此版本使用临时签名，未经 Apple 公证，首次打开时系统可能会拦截。</p>
             <div class="dl-actions">
               <a id="dl-mac-gitee" class="btn-primary magnetic" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener">Gitee 镜像下载</a>
               <a id="dl-mac-github" class="btn-secondary magnetic" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
@@ -374,12 +360,42 @@
       <div class="container">
         <div class="section-head reveal">
           <span class="eyebrow">CHANGELOG</span>
-          <h2>版本演进记录</h2>
-          <p>每一次迭代都来自真实使用场景的打磨与反馈。</p>
+          <h2>更新记录</h2>
+          <p><a href="https://github.com/CGodX/CCopy/releases">在 GitHub 查看全部版本和安装包</a></p>
         </div>
 
         <div class="changelog-list">
           <article class="release-item is-latest spotlight-card reveal">
+            <div class="release-meta">
+              <span class="release-tag">v0.4.12</span>
+              <time class="release-date" datetime="2026-12-15">2026-12-15</time>
+            </div>
+            <div class="release-body">
+              <h3>官网与 README 新增 GitHub 项目统计</h3>
+              <ul>
+                <li>展示累计下载量、Stars 和 Forks，统一使用新版应用图标。</li>
+                <li>优化移动端布局，补充 Windows 和 macOS 的安装与快捷键说明。</li>
+                <li>本次更新未改变桌面端功能。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="release-item spotlight-card reveal">
+            <div class="release-meta">
+              <span class="release-tag">v0.4.11</span>
+              <time class="release-date" datetime="2026-12-15">2026-12-15</time>
+            </div>
+            <div class="release-body">
+              <h3>更新应用图标，调整 macOS 菜单栏与安装包</h3>
+              <ul>
+                <li>启用弧形 C 图标，macOS 菜单栏图标跟随系统切换明暗。</li>
+                <li>隐藏 Dock 图标，可从菜单栏打开设置。</li>
+                <li>应用和 DMG 使用临时签名，打包后挂载 DMG 校验应用签名。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="release-item spotlight-card reveal">
             <div class="release-meta">
               <span class="release-tag">v0.4.10</span>
               <span class="release-date">2026-12</span>
