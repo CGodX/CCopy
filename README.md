@@ -96,9 +96,11 @@
 
 ## 截图展示
 
-![主界面](assets/main.png)
+截图中的剪贴板记录和统计数字均为演示数据。
 
-![设置页](assets/settings.png)
+<img src="assets/main.png" alt="CCopy 主界面，展示文本备注、图片预览和文件记录" width="500" />
+
+<img src="assets/settings.png" alt="CCopy 通用设置和历史记录统计" width="575" />
 
 ## 快捷键
 
