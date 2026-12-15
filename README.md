@@ -9,7 +9,8 @@
 ## v0.4.11
 
 - 更新应用图标。macOS Finder 和菜单栏共用弧形 C 字标，菜单栏图标随系统切换明暗。
-- macOS 发布流程加入 Developer ID 签名、Apple 公证和安装包内应用验证。
+- macOS 隐藏 Dock 图标，可从菜单栏打开设置。应用和 DMG 使用临时签名（Ad-hoc），打包后会挂载 DMG 校验应用签名。
+- macOS 版本未经 Apple 公证，首次打开时系统可能会拦截。
 
 ## v0.4.10
 
@@ -140,7 +141,7 @@ cargo build --release
 cargo packager --release --formats nsis
 
 # macOS DMG
-cargo packager --release --formats dmg
+bash packager/macos.sh
 ```
 
 ## 开发
