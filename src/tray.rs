@@ -12,41 +12,26 @@ pub fn create_tray_icon(
     paste_target: Rc<Cell<Option<ForegroundWindow>>>,
     on_settings: Box<dyn Fn()>,
 ) -> Option<TrayIcon> {
-    let size = 32u32;
-    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+    #[cfg(target_os = "macos")]
+    let rgba = include_bytes!("../packager/tray-macos.rgba");
+    #[cfg(not(target_os = "macos"))]
+    let rgba = include_bytes!("../packager/tray-color.rgba");
 
-    for y in 0..size {
-        for x in 0..size {
-            let in_mark = (8..=23).contains(&x) && (8..=11).contains(&y)
-                || (8..=11).contains(&x) && (8..=23).contains(&y)
-                || (8..=23).contains(&x) && (20..=23).contains(&y);
-
-            if in_mark {
-                rgba.extend_from_slice(&[255, 255, 255, 255]);
-            } else {
-                rgba.extend_from_slice(&[77, 124, 255, 255]);
-            }
-        }
-    }
-
-    let icon = match Icon::from_rgba(rgba, size, size) {
-        Ok(icon) => icon,
-        Err(_) => return None,
-    };
-
+    let icon = Icon::from_rgba(rgba.to_vec(), 32, 32).ok()?;
     let menu = Menu::new();
     let settings_item = MenuItem::new("设置", true, None);
     let quit = MenuItem::new("退出", true, None);
     let _ = menu.append(&settings_item);
     let _ = menu.append(&quit);
 
-    let tray = match TrayIconBuilder::new()
+    let builder = TrayIconBuilder::new()
         .with_icon(icon)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("CCopy")
-        .build()
-    {
+        .with_tooltip("CCopy");
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_icon_as_template(true);
+    let tray = match builder.build() {
         Ok(tray) => tray,
         Err(_) => return None,
     };

@@ -6,6 +6,11 @@
 - GitHub：https://github.com/CGodX/CCopy
 - Gitee：https://gitee.com/ccgod/CCopy
 
+## v0.4.11
+
+- 更新应用图标。macOS Finder 和菜单栏共用弧形 C 字标，菜单栏图标随系统切换明暗。
+- macOS 发布流程加入 Developer ID 签名、Apple 公证和安装包内应用验证。
+
 ## v0.4.10
 
 - 主面板视觉重构与紧凑卡片布局：按内容行数自适应卡片高度（单行紧凑、多行最多 3 行自动省略并加设内层裁切防异体字溢出），图片/图片文件采用 `560px` 高清全宽缩略图与左上角悬浮信息胶囊，悬停操作胶囊浮动不挤压文字。

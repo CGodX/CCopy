@@ -1,6 +1,6 @@
 [package]
 name = "ccopy"
-version = "0.4.10"
+version = "0.4.11"
 edition = "2021"
 
 [package.metadata.packager]
@@ -8,7 +8,7 @@ product-name = "CCopy"
 identifier = "com.ccopy.app"
 before-packaging-command = "cargo build --release"
 formats = ["nsis", "dmg"]
-icons = ["packager/icon.ico"]
+icons = ["packager/icon.ico", "packager/icon.icns"]
 
 [package.metadata.packager.nsis]
 appdata-paths = ["$APPDATA/CCopy"]

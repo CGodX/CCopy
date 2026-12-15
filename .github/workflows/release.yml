@@ -45,8 +45,42 @@ jobs:
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked
 
-      - name: Build
-        run: cargo packager --release --formats dmg
+      - name: Build, sign and notarize macOS package
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          : "${APPLE_CERTIFICATE:?Missing Developer ID Application certificate}"
+          : "${APPLE_CERTIFICATE_PASSWORD:?Missing certificate password}"
+          : "${APPLE_SIGNING_IDENTITY:?Missing Developer ID Application identity}"
+          : "${APPLE_ID:?Missing Apple ID}"
+          : "${APPLE_PASSWORD:?Missing Apple app-specific password}"
+          : "${APPLE_TEAM_ID:?Missing Apple team ID}"
+          python3 - <<'PY'
+          import json
+          import os
+
+          with open("Cargo.toml", "a", encoding="utf-8") as manifest:
+              identity = json.dumps(os.environ["APPLE_SIGNING_IDENTITY"], ensure_ascii=False)
+              manifest.write(f"\n[package.metadata.packager.macos]\nsigning-identity = {identity}\n")
+          PY
+          cargo packager --release --formats dmg
+
+      - name: Verify the app inside the disk image
+        run: |
+          set -- target/release/*.dmg
+          test "$#" -eq 1
+          test -f "$1"
+          mount_dir="$(mktemp -d)"
+          trap 'hdiutil detach "$mount_dir" >/dev/null && rmdir "$mount_dir"' EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$1"
+          codesign --verify --deep --strict --verbose=2 "$mount_dir/CCopy.app"
+          xcrun stapler validate "$mount_dir/CCopy.app"
+          spctl --assess --type execute --verbose=2 "$mount_dir/CCopy.app"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
