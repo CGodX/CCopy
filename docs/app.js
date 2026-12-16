@@ -260,13 +260,17 @@
   // =========================================================
   // 5. 在线交互模拟器（Alt+V 键盘流体验）
   // =========================================================
-  const DEMO_ITEMS = [
-    { id: 1, cat: 'text', tag: 'Rust', text: 'storage.upsert_synced_item(&cli_item)?;', note: '同步快照落库' },
-    { id: 2, cat: 'image', tag: '图片', text: '3840×2160 · 4K 全屏截图 (300px 缩略图)', note: '设计稿评审' },
-    { id: 3, cat: 'text', tag: '', text: 'https://dav.jianguoyun.com/dav/CCopy', note: '坚果云 WebDAV 地址' },
-    { id: 4, cat: 'files', tag: '文件', text: 'CCopy_0.4.9_x64-setup.exe', note: '' },
-    { id: 5, cat: 'text', tag: '', text: 'cargo packager --release --formats nsis', note: '' },
-  ];
+  const tr = (key, vars) => (window.CCOPY_I18N ? window.CCOPY_I18N.t(key, vars) : key);
+
+  function getDemoItems() {
+    return [
+      { id: 1, cat: 'text', tag: 'Rust', text: 'storage.upsert_synced_item(&cli_item)?;', note: tr('pg.item1Note') },
+      { id: 2, cat: 'image', tag: tr('pg.tagImage'), text: tr('pg.item2Text'), note: tr('pg.item2Note') },
+      { id: 3, cat: 'text', tag: '', text: 'https://dav.jianguoyun.com/dav/CCopy', note: tr('pg.item3Note') },
+      { id: 4, cat: 'files', tag: tr('pg.tagFile'), text: 'CCopy_0.5.0_x64-setup.exe', note: '' },
+      { id: 5, cat: 'text', tag: '', text: 'cargo packager --release --formats nsis', note: '' },
+    ];
+  }
 
   let demoCat = 'all';
   let demoQuery = '';
@@ -281,7 +285,7 @@
 
   function getFilteredItems() {
     const q = demoQuery.trim().toLowerCase();
-    return DEMO_ITEMS.filter((item) => {
+    return getDemoItems().filter((item) => {
       const catOk = demoCat === 'all'
         || (demoCat === 'marked' && item.note !== '')
         || item.cat === demoCat;
@@ -299,7 +303,10 @@
   function pasteDemoItem(item) {
     if (!item || !pastedEl || !toastEl) return;
     pastedEl.textContent = item.text;
-    toastEl.textContent = `已粘贴：${item.note ? `[${item.note}] ` : ''}${item.text}`;
+    toastEl.textContent = tr('pg.toastPasted', {
+      note: item.note ? `[${item.note}] ` : '',
+      text: item.text,
+    });
   }
 
   function renderDemoList() {
@@ -311,7 +318,7 @@
     if (rows.length === 0) {
       const empty = document.createElement('div');
       empty.style.cssText = 'padding: 36px 0; text-align:center; color:#71717a; font-size:13px;';
-      empty.textContent = '没有匹配的剪贴板记录';
+      empty.textContent = tr('pg.empty');
       listEl.appendChild(empty);
       return;
     }
@@ -336,7 +343,7 @@
       if (item.note) {
         const note = document.createElement('div');
         note.className = 'ccopy-row-note';
-        note.textContent = `备注：${item.note}`;
+        note.textContent = `${tr('pg.notePrefix')}${item.note}`;
         row.appendChild(note);
       }
 
@@ -401,6 +408,11 @@
     }
   });
   renderDemoList();
+  if (window.CCOPY_I18N) {
+    window.CCOPY_I18N.onChange(() => {
+      renderDemoList();
+    });
+  }
 
   // =========================================================
   // 6. 复制编译命令 & 动态拉取最新 Release
@@ -410,8 +422,8 @@
   if (copyBtn && buildCmd) {
     copyBtn.addEventListener('click', () => {
       navigator.clipboard?.writeText(buildCmd.textContent || '').then(() => {
-        copyBtn.textContent = '已复制';
-        setTimeout(() => { copyBtn.textContent = '复制命令'; }, 1600);
+        copyBtn.textContent = tr('dl.copied');
+        setTimeout(() => { copyBtn.textContent = tr('dl.copyCmd'); }, 1600);
       }).catch(() => {});
     });
   }
@@ -423,10 +435,14 @@
     if (!data || !data.tag_name) return false;
     const tag = data.tag_name.startsWith('v') ? data.tag_name : `v${data.tag_name}`;
 
-    const heroVersion = document.getElementById('hero-version');
-    const latestTag = document.getElementById('latest-tag');
-    if (heroVersion) heroVersion.textContent = `最新版本 ${tag}`;
-    if (latestTag) latestTag.textContent = tag;
+    if (window.CCOPY_I18N) {
+      window.CCOPY_I18N.setReleaseTag(tag);
+    } else {
+      const heroVersion = document.getElementById('hero-version');
+      const latestTag = document.getElementById('latest-tag');
+      if (heroVersion) heroVersion.textContent = `最新版本 ${tag}`;
+      if (latestTag) latestTag.textContent = tag;
+    }
 
     const assets = Array.isArray(data.assets) ? data.assets : [];
     const winAsset = assets.find((a) => a.name && a.name.endsWith('-setup.exe'));

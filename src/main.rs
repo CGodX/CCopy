@@ -32,6 +32,7 @@ mod common;
 mod drag;
 mod filter;
 mod hotkey;
+mod i18n;
 mod platform;
 mod settings;
 mod storage;
@@ -44,6 +45,7 @@ pub use ui::*;
 
 /// 设置项键名
 pub const SETTING_HOTKEY: &str = "hotkey";
+pub const SETTING_LANGUAGE: &str = "language";
 pub const SETTING_MAX_HISTORY: &str = "max_history";
 pub const SETTING_MAX_AGE_DAYS: &str = "max_age_days";
 
@@ -106,22 +108,28 @@ fn main() {
 
     let storage = Rc::new(RefCell::new(Storage::open().unwrap()));
 
+    // 初始化国际化语言（默认 auto 跟随系统，未命中回退 English）
+    {
+        let saved_lang = storage.borrow().get_setting(SETTING_LANGUAGE).ok().flatten();
+        let pref = i18n::LanguagePreference::parse(saved_lang.as_deref());
+        i18n::init(pref);
+        i18n::apply_to_main_window(&app);
+    }
+
     let history_model = Rc::new(VecModel::default());
     app.set_history(history_model.clone().into());
 
-    // 填充分类元数据，驱动 UI 按钮渲染与键盘循环
-    {
-        let cat_model = Rc::new(VecModel::from(
-            categories::CATEGORIES
-                .iter()
-                .map(|c| CategoryDef {
-                    id: c.id.into(),
-                    label: c.label.into(),
-                })
-                .collect::<Vec<_>>(),
-        ));
-        app.set_categories(cat_model.into());
-    }
+    // 填充分类元数据，驱动 UI 按钮渲染与键盘循环（保留 Rc 引用以支持切换语言即时刷新）
+    let cat_model = Rc::new(VecModel::from(
+        categories::CATEGORIES
+            .iter()
+            .map(|c| CategoryDef {
+                id: c.id.into(),
+                label: c.label().into(),
+            })
+            .collect::<Vec<_>>(),
+    ));
+    app.set_categories(cat_model.clone().into());
 
     // 当前最大历史数（0=不限制），从设置加载，运行时可变更
     let max_history = Rc::new(Cell::new(settings::load_max_history_value(&storage)));
@@ -992,6 +1000,9 @@ app.on_search_changed(move |query| {
     // 共享的更新检查结果：启动自动检查与设置页手动检查共用（跨线程，用 Arc+Mutex）
     let update_info: Arc<Mutex<Option<UpdateInfo>>> = Arc::new(Mutex::new(None));
 
+    // 托盘句柄占位：创建托盘后写入，供切换语言时即时刷新菜单文案
+    let tray_handle: Rc<RefCell<Option<tray::TrayHandle>>> = Rc::new(RefCell::new(None));
+
     // 打开设置的统一逻辑：主窗口按钮和托盘菜单共用
     let open_settings_fn: Rc<dyn Fn()> = Rc::new({
         let storage = storage.clone();
@@ -1004,6 +1015,8 @@ app.on_search_changed(move |query| {
         let reload_history = reload_history.clone();
         let update_info = update_info.clone();
         let sync_coord = sync_coordinator.clone();
+        let cat_model = cat_model.clone();
+        let tray_handle = tray_handle.clone();
         let app_weak = app.as_weak();
         move || {
             let app = app_weak.clone();
@@ -1018,6 +1031,10 @@ app.on_search_changed(move |query| {
             let update_info = update_info.clone();
             let sync_coord = sync_coord.clone();
             let storage_for_refresh = storage.clone();
+            let reload_for_lang = reload_history.clone();
+            let app_for_lang = app.clone();
+            let cat_model_for_lang = cat_model.clone();
+            let tray_for_lang = tray_handle.clone();
             let refresh = move || {
                 max_history.set(settings::load_max_history_value(&storage_for_refresh));
                 max_age_days.set(settings::load_max_age_value(&storage_for_refresh));
@@ -1027,7 +1044,34 @@ app.on_search_changed(move |query| {
                     reset_selected_id(&app, &selected_id, &storage_for_refresh.borrow());
                 }
             };
-            settings::open(storage, registrar, hotkey_id, settings_ref, refresh, update_info, sync_coord);
+            let on_language_changed = move || {
+                if let Some(app) = app_for_lang.upgrade() {
+                    i18n::apply_to_main_window(&app);
+                }
+                for (idx, c) in categories::CATEGORIES.iter().enumerate() {
+                    cat_model_for_lang.set_row_data(
+                        idx,
+                        CategoryDef {
+                            id: c.id.into(),
+                            label: c.label().into(),
+                        },
+                    );
+                }
+                reload_for_lang();
+                if let Some(tray) = tray_for_lang.borrow().as_ref() {
+                    tray.refresh_labels();
+                }
+            };
+            settings::open(
+                storage,
+                registrar,
+                hotkey_id,
+                settings_ref,
+                refresh,
+                on_language_changed,
+                update_info,
+                sync_coord,
+            );
         }
     });
 
@@ -1070,7 +1114,8 @@ app.on_search_changed(move |query| {
     });
 
     let open_for_tray = open_settings_fn.clone();
-    let _tray = tray::create_tray_icon(app.as_weak(), paste_target.clone(), Box::new(move || open_for_tray()));
+    *tray_handle.borrow_mut() =
+        tray::create_tray_icon(app.as_weak(), paste_target.clone(), Box::new(move || open_for_tray()));
 
     // 启动后后台静默检查更新（延迟 3 秒，避免启动卡顿），结果存入共享状态供设置页读取
     {

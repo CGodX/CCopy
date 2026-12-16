@@ -429,7 +429,10 @@ fn materialize_clipboard_item(raw: RawCapture) -> Option<ClipboardItem> {
                         .unwrap_or_else(|| files[0].clone().into());
                     format!("[文件] {}", name)
                 }
-                n => format!("[文件] {} 个文件", n),
+                n => format!(
+            "[文件] {}",
+            crate::i18n::tf("main.preview.files_count", &[("count", &n.to_string())])
+        ),
             };
             let hash = hash_content("files", &files.join("\n"));
             Some(ClipboardItem {

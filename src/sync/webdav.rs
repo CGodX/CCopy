@@ -68,7 +68,9 @@ impl WebdavClient {
         for (k, v) in extra {
             builder = builder.header(*k, *v);
         }
-        let req = builder.body(()).map_err(|e| format!("构造请求失败: {e}"))?;
+        let req = builder
+            .body(())
+            .map_err(|e| crate::i18n::tf("err.webdav_build_request", &[("error", &e.to_string())]))?;
         self.agent.run(req).map_err(map_err)
     }
 
@@ -81,7 +83,9 @@ impl WebdavClient {
         for (k, v) in extra {
             builder = builder.header(*k, *v);
         }
-        let req = builder.body(body).map_err(|e| format!("构造请求失败: {e}"))?;
+        let req = builder
+            .body(body)
+            .map_err(|e| crate::i18n::tf("err.webdav_build_request", &[("error", &e.to_string())]))?;
         self.agent.run(req).map_err(map_err)
     }
 
@@ -115,7 +119,12 @@ impl WebdavClient {
                 Err(e) if e.contains("HTTP 503") => {
                     // 限流：目录可能已存在，不阻断，后续操作会重试
                 }
-                Err(e) => return Err(format!("MKCOL {cur} 失败: {e}")),
+                Err(e) => {
+                    return Err(crate::i18n::tf(
+                        "err.webdav_mkcol",
+                        &[("dir", &cur), ("error", &e)],
+                    ))
+                }
             }
         }
         Ok(())
@@ -138,7 +147,7 @@ impl WebdavClient {
         resp.into_body()
             .into_reader()
             .read_to_end(&mut buf)
-            .map_err(|e| format!("读取响应失败: {e}"))?;
+            .map_err(|e| crate::i18n::tf("err.webdav_read_response", &[("error", &e.to_string())]))?;
         Ok(buf)
     }
 
@@ -171,7 +180,7 @@ impl WebdavClient {
         resp.into_body()
             .into_reader()
             .read_to_string(&mut xml)
-            .map_err(|e| format!("读取响应失败: {e}"))?;
+            .map_err(|e| crate::i18n::tf("err.webdav_read_response", &[("error", &e.to_string())]))?;
         let resources = parse_propfind(&xml, &self.base_url);
         // 按规范化相对路径过滤掉当前目录自身，避免服务端返回顺序变化时误删首条子文件
         let self_rel = rel.trim_matches('/');

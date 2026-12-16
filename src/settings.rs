@@ -12,9 +12,9 @@ use crate::sync::{self, SharedCoordinator};
 use crate::ui::SettingsWindow;
 use crate::updater::{CheckResult, UpdateInfo};
 use crate::{
-    SETTING_HOTKEY, SETTING_MAX_AGE_DAYS, SETTING_MAX_HISTORY, SETTING_SYNC_ENABLED,
-    SETTING_SYNC_IMAGE_ENABLED, SETTING_SYNC_MARKED_ONLY, SETTING_SYNC_PASSWORD,
-    SETTING_SYNC_RETAIN_MONTHS, SETTING_SYNC_URL, SETTING_SYNC_USERNAME,
+    SETTING_HOTKEY, SETTING_LANGUAGE, SETTING_MAX_AGE_DAYS, SETTING_MAX_HISTORY,
+    SETTING_SYNC_ENABLED, SETTING_SYNC_IMAGE_ENABLED, SETTING_SYNC_MARKED_ONLY,
+    SETTING_SYNC_PASSWORD, SETTING_SYNC_RETAIN_MONTHS, SETTING_SYNC_URL, SETTING_SYNC_USERNAME,
 };
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -29,6 +29,7 @@ pub fn open(
     current_hotkey_id: Rc<Cell<Option<u32>>>,
     window_ref: Rc<RefCell<Option<SettingsWindow>>>,
     refresh_history: impl Fn() + 'static,
+    on_language_changed: impl Fn() + 'static,
     update_info: Arc<Mutex<Option<UpdateInfo>>>,
     sync_coordinator: Rc<RefCell<Option<SharedCoordinator>>>,
 ) {
@@ -46,6 +47,10 @@ pub fn open(
             return;
         }
     };
+
+    // 同步国际化文案与语言下拉选项
+    crate::i18n::apply_to_settings_window(&window);
+    window.set_language_menu_open(false);
 
     // 初始值
     let spec = load_hotkey_spec(&storage);
@@ -92,13 +97,42 @@ pub fn open(
     // 更新状态初始化：读取启动时后台检查的结果
     window.set_update_busy(false);
     if let Some(info) = update_info.lock().unwrap().as_ref() {
-        window.set_update_status(SharedString::from(format!("新版本 v{}", info.version)));
+        window.set_update_status(SharedString::from(crate::i18n::tf(
+            "settings.update.available",
+            &[("version", &info.version)],
+        )));
         window.set_update_available(true);
         window.set_update_url(SharedString::from(info.url.clone()));
     } else {
         window.set_update_status(SharedString::from(""));
         window.set_update_available(false);
         window.set_update_url(SharedString::from(""));
+    }
+
+    // 语言切换：持久化到 SQLite 并即时热更新当前设置窗口、主面板与托盘菜单
+    {
+        let storage_lang = storage.clone();
+        let update_info_lang = update_info.clone();
+        let window_weak = window.as_weak();
+        window.on_language_changed(move |code| {
+            let pref = crate::i18n::LanguagePreference::parse(Some(code.as_str()));
+            let _ = storage_lang
+                .borrow()
+                .set_setting(SETTING_LANGUAGE, pref.as_str());
+            crate::i18n::set_preference(pref);
+            if let Some(w) = window_weak.upgrade() {
+                crate::i18n::apply_to_settings_window(&w);
+                if let Some(info) = update_info_lang.lock().unwrap().as_ref() {
+                    w.set_update_status(SharedString::from(crate::i18n::tf(
+                        "settings.update.available",
+                        &[("version", &info.version)],
+                    )));
+                } else if !w.get_update_busy() {
+                    w.set_update_status(SharedString::from(""));
+                }
+            }
+            on_language_changed();
+        });
     }
 
     // 拖拽
@@ -266,9 +300,9 @@ pub fn open(
         // 状态反馈改用 toast
         if let Some(w) = window_weak.upgrade() {
             if w.get_sync_enabled() {
-                show_toast(&w, "配置已保存", "success");
+                show_toast(&w, &crate::i18n::t("toast.config_saved"), "success");
             } else {
-                show_toast(&w, "同步已关闭", "info");
+                show_toast(&w, &crate::i18n::t("toast.sync_disabled"), "info");
             }
         }
     });
@@ -293,10 +327,14 @@ pub fn open(
         let url = w.get_sync_url().to_string();
         let username = w.get_sync_username().to_string();
         if url.trim().is_empty() || username.trim().is_empty() {
-            show_toast(&w, "请填写 WebDAV 地址和用户名", "error");
+            show_toast(
+                &w,
+                &crate::i18n::t("toast.fill_webdav_credentials"),
+                "error",
+            );
             return;
         }
-        show_toast(&w, "测试中…", "info");
+        show_toast(&w, &crate::i18n::t("toast.testing_connection"), "info");
         // 临时构建协调器测试（不替换全局协调器）
         let config = sync::config::SyncConfig::load(&storage_for_test);
         let window_weak_for_thread = window_weak.clone();
@@ -305,12 +343,15 @@ pub fn open(
                 let coord = sync::SyncCoordinator::new(config);
                 coord.ping().map(|_| ()).map_err(|e| e)
             } else {
-                Err("配置不完整或同步未启用".to_string())
+                Err(crate::i18n::t("toast.config_incomplete"))
             };
             // 回主线程显示结果
             let msg = match result {
-                Ok(_) => ("连接成功".to_string(), "success"),
-                Err(e) => (format!("连接失败: {e}"), "error"),
+                Ok(_) => (crate::i18n::t("toast.connection_success"), "success"),
+                Err(e) => (
+                    crate::i18n::tf("toast.connection_failed", &[("error", &e)]),
+                    "error",
+                ),
             };
             slint::invoke_from_event_loop(move || {
                 if let Some(w) = window_weak_for_thread.upgrade() {
@@ -332,7 +373,7 @@ pub fn open(
             Some(c) => c.clone(),
             None => {
                 if let Some(w) = window_weak.upgrade() {
-                    show_toast(&w, "同步未启用", "error");
+                    show_toast(&w, &crate::i18n::t("toast.sync_not_enabled"), "error");
                 }
                 return;
             }
@@ -344,7 +385,14 @@ pub fn open(
             c.collect_push_all(&storage)
         };
         if let Some(w) = window_weak.upgrade() {
-            show_toast(&w, &format!("同步中…（本地 {} 条待推送）", items_to_push.len()), "info");
+            show_toast(
+                &w,
+                &crate::i18n::tf(
+                    "toast.syncing_progress",
+                    &[("count", &items_to_push.len().to_string())],
+                ),
+                "info",
+            );
         }
         // 推送结果缓冲：后台线程写入，主线程轮询消费
         let push_buf: Arc<Mutex<Option<Result<usize, String>>>> = Arc::new(Mutex::new(None));
@@ -356,7 +404,10 @@ pub fn open(
         std::thread::spawn(move || {
             let result = match coord_for_flush.lock() {
                 Ok(c) => c.flush_push_all(items_to_push),
-                Err(e) => Err(format!("协调器锁失败: {e}")),
+                Err(e) => Err(crate::i18n::tf(
+                    "toast.coordinator_lock_failed",
+                    &[("error", &e.to_string())],
+                )),
             };
             *push_buf_for_thread.lock().unwrap() = Some(result);
         });
@@ -392,10 +443,14 @@ pub fn open(
                 let win = window_weak_for_check.upgrade();
                 // 推送结果
                 let pushed_str = match push_res {
-                    Ok(n) => format!("推送 {}", n),
+                    Ok(n) => crate::i18n::tf("toast.push_count", &[("count", &n.to_string())]),
                     Err(e) => {
                         if let Some(w) = &win {
-                            show_toast(w, &format!("推送失败: {e}"), "error");
+                            show_toast(
+                                w,
+                                &crate::i18n::tf("toast.push_failed", &[("error", &e)]),
+                                "error",
+                            );
                         }
                         check_timer_for_closure.stop();
                         return;
@@ -407,7 +462,10 @@ pub fn open(
                         if let Some(w) = &win {
                             show_toast(
                                 w,
-                                &format!("{}，拉取失败: {}", pushed_str, e),
+                                &crate::i18n::tf(
+                                    "toast.pull_failed",
+                                    &[("pushed", &pushed_str), ("error", &e)],
+                                ),
                                 "error",
                             );
                         }
@@ -425,9 +483,14 @@ pub fn open(
                             refresh_for_check();
                             refresh_stats_for_check();
                         }
-                        format!(
-                            "{}，拉取 {}（应用 {}，删除 {}）",
-                            pushed_str, count, applied.applied, applied.deleted
+                        crate::i18n::tf(
+                            "toast.sync_summary",
+                            &[
+                                ("pushed", &pushed_str),
+                                ("pulled", &count.to_string()),
+                                ("applied", &applied.applied.to_string()),
+                                ("deleted", &applied.deleted.to_string()),
+                            ],
                         )
                     }
                 };
@@ -525,7 +588,7 @@ pub fn open(
             None => return,
         };
         w.set_update_busy(true);
-        w.set_update_status(SharedString::from("正在检查…"));
+        w.set_update_status(SharedString::from(crate::i18n::t("settings.update.checking")));
         let window_weak = window_weak.clone();
         let update_info = update_info_check.clone();
         std::thread::spawn(move || {
@@ -535,17 +598,25 @@ pub fn open(
                 w.set_update_busy(false);
                 match result {
                     Ok(CheckResult::Available(info)) => {
-                        w.set_update_status(SharedString::from(format!("新版本 v{}", info.version)));
+                        w.set_update_status(SharedString::from(crate::i18n::tf(
+                            "settings.update.available",
+                            &[("version", &info.version)],
+                        )));
                         w.set_update_url(SharedString::from(info.url.clone()));
                         w.set_update_available(true);
                         *update_info.lock().unwrap() = Some(info);
                     }
                     Ok(CheckResult::UpToDate) => {
-                        w.set_update_status(SharedString::from("已是最新版本"));
+                        w.set_update_status(SharedString::from(crate::i18n::t(
+                            "settings.update.up_to_date",
+                        )));
                         w.set_update_available(false);
                     }
                     Err(e) => {
-                        w.set_update_status(SharedString::from(format!("检查失败: {e}")));
+                        w.set_update_status(SharedString::from(crate::i18n::tf(
+                            "settings.update.check_failed",
+                            &[("error", &e)],
+                        )));
                         w.set_update_available(false);
                     }
                 }
@@ -560,7 +631,9 @@ pub fn open(
         let window_weak = window_weak.clone();
         if let Some(w) = window_weak.upgrade() {
             w.set_update_busy(true);
-            w.set_update_status(SharedString::from("正在下载更新…"));
+            w.set_update_status(SharedString::from(crate::i18n::t(
+                "settings.update.downloading",
+            )));
         }
         std::thread::spawn(move || {
             match crate::updater::download_and_install(&url) {
@@ -571,7 +644,10 @@ pub fn open(
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = window_weak.upgrade() {
                             w.set_update_busy(false);
-                            w.set_update_status(SharedString::from(format!("更新失败: {e}")));
+                            w.set_update_status(SharedString::from(crate::i18n::tf(
+                                "settings.update.failed",
+                                &[("error", &e)],
+                            )));
                         }
                     });
                 }

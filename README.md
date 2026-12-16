@@ -1,10 +1,29 @@
 # CCopy
 
+<p align="center">
+  <b>简体中文</b> |
+  <a href="./README.en.md">English</a> |
+  <a href="./docs/i18n/README.zh-TW.md">繁體中文</a> |
+  <a href="./docs/i18n/README.ja.md">日本語</a> |
+  <a href="./docs/i18n/README.ko.md">한국어</a> |
+  <a href="./docs/i18n/README.es.md">Español</a> |
+  <a href="./docs/i18n/README.fr.md">Français</a> |
+  <a href="./docs/i18n/README.de.md">Deutsch</a> |
+  <a href="./docs/i18n/README.ru.md">Русский</a>
+</p>
+
 剪贴板历史记录工具，使用 Rust + Slint 开发。
 
 - 官网：https://cgodx.github.io/CCopy/
 - GitHub：https://github.com/CGodX/CCopy
 - Gitee：https://gitee.com/ccgod/CCopy
+
+## v0.5.0
+
+- 新增完整国际化（i18n）能力：内置 9 种高频语言（简体中文、English、繁體中文、日本語、한국어、Español、Français、Deutsch、Русский），应用默认跟随系统语言，未命中时回退 English。
+- 支持运行时即时热切换：在设置页「通用 → 界面语言」切换后，主面板、设置窗口、分类栏、列表标签与系统托盘菜单立即生效，无需重启。
+- 官网（GitHub Pages）同步支持 9 语言自动检测与顶栏切换器，新增 `README.en.md` 及 `docs/i18n/` 多语言文档（根目录 `README.md` 保持默认简体中文）。
+- 同步更新应用与托盘图标资源。
 
 ## v0.4.11
 
@@ -52,6 +71,7 @@
 - 📌 **备注标记** - 为任意记录添加备注，有备注的记录不会被自动清理
 - 📌 **窗口固钉** - 固钉模式下窗口保持显示，不自动隐藏
 - ☁️ **WebDAV 同步** - 支持多设备间剪贴板历史同步（坚果云等标准 WebDAV 服务）
+- 🌐 **多语言国际化** - 内置 9 种常用语言，默认跟随系统语言，支持设置页即时热切换
 
 ## 同步功能
 
@@ -158,12 +178,15 @@ cargo run
 
 ```
 CCopy/
+├── locales/                  # 9 语言国际化词典 JSON
 ├── src/
 │   ├── ui/
 │   │   ├── main.slint        # 主界面 UI 定义
 │   │   ├── settings.slint    # 设置页 UI 定义
+│   │   ├── i18n.slint        # 国际化全局属性定义
 │   │   └── mod.rs            # UI 模块声明
 │   ├── main.rs               # 主入口
+│   ├── i18n.rs               # 国际化与系统语言检测
 │   ├── clipboard_history.rs  # 剪贴板监听
 │   ├── clipboard_item.rs     # 数据结构
 │   ├── storage.rs            # SQLite 存储

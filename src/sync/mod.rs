@@ -232,7 +232,10 @@ impl SyncCoordinator {
     /// 确保目录存在（带缓存）：已创建过的目录不重复 MKCOL
     fn ensure_dir_cached(&self, rel: &str) -> Result<(), String> {
         {
-            let cache = self.dir_created.lock().map_err(|e| format!("锁失败: {e}"))?;
+            let cache = self
+            .dir_created
+            .lock()
+            .map_err(|e| crate::i18n::tf("err.sync_lock_failed", &[("error", &e.to_string())]))?;
             if cache.contains(rel) {
                 return Ok(());
             }
@@ -252,7 +255,10 @@ impl SyncCoordinator {
             return Ok(0); // 退避中，事件留在队列
         }
         let events: Vec<SyncEvent> = {
-            let mut q = self.pending.lock().map_err(|e| format!("锁失败: {e}"))?;
+            let mut q = self
+            .pending
+            .lock()
+            .map_err(|e| crate::i18n::tf("err.sync_lock_failed", &[("error", &e.to_string())]))?;
             std::mem::take(&mut *q)
         };
         if events.is_empty() {
@@ -403,7 +409,10 @@ impl SyncCoordinator {
             Ok(v) => v,
             Err(e) => {
                 // 限流等错误向上传播，触发 backoff，避免持续请求
-                return Err(format!("list {dir} 失败: {e}"));
+                return Err(crate::i18n::tf(
+                "err.sync_list_failed",
+                &[("dir", &dir), ("error", &e)],
+            ));
             }
         };
 
@@ -541,7 +550,7 @@ impl SyncCoordinator {
         let remote = format!("CCopy/sync/{}", sync_blob.trim_start_matches('/'));
         let data = self.client.get(&remote)?;
         crate::filter::atomic_write_bytes(&unpadded_path, &data)
-            .map_err(|e| format!("写入图片失败: {e}"))?;
+            .map_err(|e| crate::i18n::tf("err.sync_write_image", &[("error", &e.to_string())]))?;
         // 同步在后台线程生成缩略图，避免主线程首次渲染时缺图
         crate::filter::ensure_thumbnail(data_dir, &unpadded_blob);
         Ok(unpadded_blob)
@@ -655,7 +664,10 @@ where
     std::thread::spawn(move || {
         let result = match coordinator.lock() {
             Ok(c) => c.pull_collect(),
-            Err(e) => Err(format!("协调器锁失败: {e}")),
+            Err(e) => Err(crate::i18n::tf(
+                "toast.coordinator_lock_failed",
+                &[("error", &e.to_string())],
+            )),
         };
         on_events(result);
     });

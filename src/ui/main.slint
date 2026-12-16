@@ -1,8 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { SettingsWindow } from "settings.slint";
+import { I18n, LanguageOption } from "i18n.slint";
 
-// 重新导出设置窗口组件，使其在生成代码中可用
-export { SettingsWindow }
+// 重新导出设置窗口与国际化全局组件，使其在生成代码中可用
+export { SettingsWindow, I18n, LanguageOption }
 
 export struct HistoryItem {
     id: int,
@@ -28,6 +29,7 @@ export component MainWindow inherits Window {
     width: 400px;
     height: 560px;
     title: "CCopy";
+    icon: @image-url("../../assets/icons/app-icon.png");
     background: #141418;
     no-frame: true;
     always-on-top: true;
@@ -160,8 +162,16 @@ export component MainWindow inherits Window {
                 height: 32px;
                 background: transparent;
 
-                Text {
+                Image {
                     x: 2px;
+                    y: 5px;
+                    width: 22px;
+                    height: 22px;
+                    source: @image-url("../../assets/icons/app-icon.png");
+                }
+
+                Text {
+                    x: 31px;
                     text: "CCopy";
                     color: #f5f5f7;
                     font-size: 18px;
@@ -263,9 +273,10 @@ export component MainWindow inherits Window {
                     width: parent.width - 42px;
                     height: 100%;
                     vertical-alignment: center;
-                    text: "搜索历史记录（备注匹配优先）…";
+                    text: I18n.main_search_placeholder;
                     color: #63636a;
                     font-size: 13px;
+                    overflow: elide;
                 }
 
                 search_input := TextInput {
@@ -373,17 +384,18 @@ export component MainWindow inherits Window {
                     }
 
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
+                        padding-left: 8px;
+                        padding-right: 8px;
                         spacing: 4px;
 
                         Text {
                             text: cat.label;
                             color: root.selected_category == cat.id ? #ffffff : #a1a1aa;
-                            font-size: 12.5px;
+                            font-size: 12px;
                             font-weight: root.selected_category == cat.id ? 600 : 400;
                             horizontal-alignment: center;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                     }
                 }
@@ -391,7 +403,7 @@ export component MainWindow inherits Window {
 
             // 空状态提示
             if root.history.length == 0: Text {
-                text: "复制一段文本或截图后，按 Alt+V 在这里选择历史记录。";
+                text: I18n.main_empty_hint;
                 color: #6e6e73;
                 font-size: 13.5px;
                 wrap: word-wrap;
@@ -515,7 +527,7 @@ export component MainWindow inherits Window {
                                     x: 7px;
                                     width: parent.width - 14px;
                                     height: 100%;
-                                    text: "备注 · " + item.note;
+                                    text: I18n.main_note_prefix + item.note;
                                     color: #e4e4e7;
                                     font-size: 11px;
                                     vertical-alignment: center;
@@ -582,7 +594,7 @@ export component MainWindow inherits Window {
 
                             if item.note != "": Text {
                                 height: 16px;
-                                text: "备注 · " + item.note;
+                                text: I18n.main_note_prefix + item.note;
                                 color: #8e8e98;
                                 font-size: 11.5px;
                                 horizontal-alignment: left;
@@ -661,12 +673,13 @@ export component MainWindow inherits Window {
                 background: transparent;
 
                 Text {
-                    text: "↑↓ 导航   Enter 粘贴   Del 删除   F2 备注   Esc 关闭   Alt + ←→ 分类";
+                    text: I18n.main_shortcuts_hint;
                     color: #6e6e73;
-                    font-size: 11px;
+                    font-size: 10.5px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     width: 100%;
+                    overflow: elide;
                 }
             }
             }
@@ -702,7 +715,7 @@ export component MainWindow inherits Window {
             Text {
                 x: 20px;
                 y: 20px;
-                text: "编辑备注";
+                text: I18n.main_edit_note_title;
                 color: #f5f5f7;
                 font-size: 15px;
                 font-weight: 600;
@@ -763,7 +776,7 @@ export component MainWindow inherits Window {
                 }
 
                 Text {
-                    text: "取消";
+                    text: I18n.main_cancel;
                     color: #aeaeb2;
                     font-size: 14px;
                     horizontal-alignment: center;
@@ -787,7 +800,7 @@ export component MainWindow inherits Window {
                 }
 
                 Text {
-                    text: "保存";
+                    text: I18n.main_save;
                     color: #ffffff;
                     font-size: 14px;
                     font-weight: 600;

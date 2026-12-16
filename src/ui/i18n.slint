@@ -1,0 +1,74 @@
+// 全局国际化文案绑定：由 Rust 侧 `crate::i18n` 在启动和切换语言时统一填充
+export struct LanguageOption {
+    code: string,
+    label: string,
+}
+
+export global I18n {
+    // ── 主窗口 ────────────────────────────────────────
+    in-out property <string> main_search_placeholder;
+    in-out property <string> main_empty_hint;
+    in-out property <string> main_note_prefix;
+    in-out property <string> main_shortcuts_hint;
+    in-out property <string> main_edit_note_title;
+    in-out property <string> main_cancel;
+    in-out property <string> main_save;
+
+    // ── 设置窗口：通用与导航 ──────────────────────────
+    in-out property <string> settings_window_title;
+    in-out property <string> settings_title;
+    in-out property <string> settings_tab_general;
+    in-out property <string> settings_tab_cleanup;
+    in-out property <string> settings_tab_sync;
+
+    // ── 设置窗口：通用页 ──────────────────────────────
+    in-out property <string> settings_general_hotkey;
+    in-out property <string> settings_general_hotkey_recording;
+    in-out property <string> settings_general_record;
+    in-out property <string> settings_general_autostart;
+    in-out property <string> settings_general_language;
+
+    in-out property <string> settings_stats_title;
+    in-out property <string> settings_stats_total;
+    in-out property <string> settings_stats_marked;
+    in-out property <string> settings_stats_text;
+    in-out property <string> settings_stats_image;
+    in-out property <string> settings_stats_files;
+
+    in-out property <string> settings_update_title;
+    in-out property <string> settings_update_check;
+    in-out property <string> settings_update_install;
+
+    in-out property <string> settings_about_tagline;
+    in-out property <string> settings_about_website;
+
+    // ── 设置窗口：清理页 ──────────────────────────────
+    in-out property <string> settings_cleanup_auto_title;
+    in-out property <string> settings_cleanup_auto_hint;
+    in-out property <string> settings_cleanup_max_history;
+    in-out property <string> settings_cleanup_max_age_days;
+    in-out property <string> settings_cleanup_apply;
+    in-out property <string> settings_cleanup_manual_title;
+    in-out property <string> settings_cleanup_clear_unnoted;
+    in-out property <string> settings_cleanup_clear_all;
+
+    // ── 设置窗口：二次确认弹层 ────────────────────────
+    in-out property <string> settings_confirm_clear_all;
+    in-out property <string> settings_confirm_clear_unnoted;
+    in-out property <string> settings_confirm_cancel;
+    in-out property <string> settings_confirm_ok;
+
+    // ── 设置窗口：同步页 ──────────────────────────────
+    in-out property <string> settings_sync_enable;
+    in-out property <string> settings_sync_webdav_url;
+    in-out property <string> settings_sync_webdav_placeholder;
+    in-out property <string> settings_sync_username;
+    in-out property <string> settings_sync_password;
+    in-out property <string> settings_sync_marked_only;
+    in-out property <string> settings_sync_marked_only_hint;
+    in-out property <string> settings_sync_sync_images;
+    in-out property <string> settings_sync_retain_months;
+    in-out property <string> settings_sync_apply;
+    in-out property <string> settings_sync_test_connection;
+    in-out property <string> settings_sync_sync_now;
+}

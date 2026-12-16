@@ -2,16 +2,22 @@
 /// 未来改动态分类只需把 CATEGORIES 换成运行时 Vec。
 pub struct CategoryDef {
     pub id: &'static str,
-    pub label: &'static str,
+    pub label_key: &'static str,
 }
 
 pub const CATEGORIES: &[CategoryDef] = &[
-    CategoryDef { id: "all", label: "全部" },
-    CategoryDef { id: "marked", label: "标记" },
-    CategoryDef { id: "text", label: "文本" },
-    CategoryDef { id: "image", label: "图片" },
-    CategoryDef { id: "files", label: "文件" },
+    CategoryDef { id: "all", label_key: "category.all" },
+    CategoryDef { id: "marked", label_key: "category.marked" },
+    CategoryDef { id: "text", label_key: "category.text" },
+    CategoryDef { id: "image", label_key: "category.image" },
+    CategoryDef { id: "files", label_key: "category.files" },
 ];
+
+impl CategoryDef {
+    pub fn label(&self) -> String {
+        crate::i18n::t(self.label_key)
+    }
+}
 
 pub const DEFAULT_CATEGORY: &str = "all";
 

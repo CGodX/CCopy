@@ -23,18 +23,28 @@
         <span class="brand-name">CCopy</span>
         <span class="brand-tag">Rust + Slint</span>
       </a>
-      <nav class="nav" aria-label="主导航">
-        <a href="#playground">交互体验</a>
-        <a href="#features">核心能力</a>
-        <a href="#sync">同步架构</a>
-        <a href="#download">下载</a>
-        <a href="#changelog">更新记录</a>
+      <nav class="nav" aria-label="主导航" data-i18n-aria="nav.aria">
+        <a href="#playground" data-i18n="nav.playground">交互体验</a>
+        <a href="#features" data-i18n="nav.features">核心能力</a>
+        <a href="#sync" data-i18n="nav.sync">同步架构</a>
+        <a href="#download" data-i18n="nav.download">下载</a>
+        <a href="#changelog" data-i18n="nav.changelog">更新记录</a>
       </nav>
       <div class="topbar-actions">
+        <div class="lang-switcher" id="lang-switcher">
+          <button class="lang-trigger" id="lang-switcher-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+            </svg>
+            <span id="lang-switcher-label">简体</span>
+          </button>
+          <div class="lang-menu" id="lang-switcher-menu" role="menu"></div>
+        </div>
         <a class="btn-ghost" href="https://gitee.com/ccgod/CCopy" target="_blank" rel="noopener">Gitee</a>
         <a class="btn-ghost" href="https://github.com/CGodX/CCopy" target="_blank" rel="noopener">GitHub</a>
         <a class="btn-primary btn-sm magnetic" href="#download">
-          <span>立即下载</span>
+          <span data-i18n="nav.downloadNow">立即下载</span>
         </a>
       </div>
     </div>
@@ -47,39 +57,39 @@
         <div class="hero-copy reveal is-visible">
           <div class="version-pill">
             <span class="pulse-dot"></span>
-            <span id="hero-version">最新版本 v0.4.10</span>
+            <span id="hero-version" data-i18n="hero.version">最新版本 v0.5.0</span>
             <span class="sep">·</span>
-            <span>Windows &amp; macOS 原生</span>
+            <span data-i18n="hero.platform">Windows &amp; macOS 原生</span>
           </div>
           <h1 class="hero-title">
-            <span class="line">随手复制，</span>
-            <span class="line gradient-text">一秒空间唤回。</span>
+            <span class="line" data-i18n="hero.title1">随手复制，</span>
+            <span class="line gradient-text" data-i18n="hero.title2">一秒空间唤回。</span>
           </h1>
-          <p class="hero-desc">
+          <p class="hero-desc" data-i18n="hero.desc">
             用 Rust 与 Slint 打造的毫秒级桌面剪贴板中枢。自动捕获文本、高清截图与文件，在光标旁以原生暗色浮窗弹出，支持备注永久豁免与 WebDAV 多端增量同步。
           </p>
           <div class="hero-cta">
             <a class="btn-primary btn-lg magnetic" id="hero-download-btn" href="#download">
               <span class="btn-shine"></span>
-              <span>下载 Windows 安装包</span>
+              <span data-i18n="hero.dlWin">下载 Windows 安装包</span>
             </a>
             <a class="btn-secondary btn-lg magnetic" href="#playground">
-              <span>在线体验 Alt + V</span>
+              <span data-i18n="hero.tryOnline">在线体验 Alt + V</span>
             </a>
           </div>
 
           <div class="metrics-row">
             <div class="metric-item">
               <strong data-count="300" data-suffix="px">300px</strong>
-              <span>异步缩略图流水线</span>
+              <span data-i18n="hero.metric1">异步缩略图流水线</span>
             </div>
             <div class="metric-item">
               <strong data-count="15" data-prefix="~" data-suffix=" MB">~15 MB</strong>
-              <span>原生单文件体积</span>
+              <span data-i18n="hero.metric2">原生单文件体积</span>
             </div>
             <div class="metric-item">
               <strong>SQLite</strong>
-              <span>全量本地持久化</span>
+              <span data-i18n="hero.metric3">全量本地持久化</span>
             </div>
           </div>
         </div>
@@ -92,15 +102,15 @@
             <!-- 悬浮 3D 空间卡片 -->
             <div class="orbit-chip chip-1" aria-hidden="true">
               <span class="chip-dot blue"></span>
-              <span>Alt + V 光标定位</span>
+              <span data-i18n="hero.chip1">Alt + V 光标定位</span>
             </div>
             <div class="orbit-chip chip-2" aria-hidden="true">
               <span class="chip-dot green"></span>
-              <span>WebDAV LWW 同步</span>
+              <span data-i18n="hero.chip2">WebDAV LWW 同步</span>
             </div>
             <div class="orbit-chip chip-3" aria-hidden="true">
               <span class="chip-dot cyan"></span>
-              <span>F2 备注永久保护</span>
+              <span data-i18n="hero.chip3">F2 备注永久保护</span>
             </div>
 
             <div class="window-frame">
@@ -109,14 +119,14 @@
                 <div class="window-dots" aria-hidden="true">
                   <span></span><span></span><span></span>
                 </div>
-                <div class="preview-tabs" role="tablist" aria-label="界面预览切换">
-                  <button class="preview-tab is-active" type="button" role="tab" aria-selected="true" data-preview="main">主面板</button>
-                  <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="settings">设置与同步</button>
+                <div class="preview-tabs" role="tablist" aria-label="界面预览切换" data-i18n-aria="hero.previewAria">
+                  <button class="preview-tab is-active" type="button" role="tab" aria-selected="true" data-preview="main" data-i18n="hero.tabMain">主面板</button>
+                  <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="settings" data-i18n="hero.tabSettings">设置与同步</button>
                 </div>
               </div>
               <div class="preview-stage">
-                <img id="preview-main" class="preview-img is-active" src="./assets/main.png" alt="CCopy 主界面截图" />
-                <img id="preview-settings" class="preview-img" src="./assets/settings.png" alt="CCopy 通用设置和历史记录统计（演示数据）" />
+                <img id="preview-main" class="preview-img is-active" src="./assets/main.png" alt="CCopy 主界面截图" data-i18n-alt="hero.imgMainAlt" />
+                <img id="preview-settings" class="preview-img" src="./assets/settings.png" alt="CCopy 通用设置和历史记录统计（演示数据）" data-i18n-alt="hero.imgSettingsAlt" />
               </div>
             </div>
           </div>
@@ -128,9 +138,9 @@
     <section id="playground" class="section">
       <div class="container">
         <div class="section-head reveal">
-          <span class="eyebrow">INTERACTIVE DEMO</span>
-          <h2>直接在这里体验 CCopy 的键盘流</h2>
-          <p>试试在右侧列表点击、输入关键词过滤、切换分类，或使用 <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> 直接把内容“贴”进左侧终端。</p>
+          <span class="eyebrow" data-i18n="pg.eyebrow">INTERACTIVE DEMO</span>
+          <h2 data-i18n="pg.title">直接在这里体验 CCopy 的键盘流</h2>
+          <p data-i18n-html="pg.desc">试试在右侧列表点击、输入关键词过滤、切换分类，或使用 <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> 直接把内容“贴”进左侧终端。</p>
         </div>
 
         <div class="playground-grid reveal">
@@ -140,18 +150,18 @@
               <div class="window-dots" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
-              <span class="demo-title">目标窗口 · editor.rs</span>
-              <button class="demo-trigger" id="demo-summon-btn" type="button">按 <kbd>Alt</kbd>+<kbd>V</kbd> 唤起</button>
+              <span class="demo-title" data-i18n="pg.editorTitle">目标窗口 · editor.rs</span>
+              <button class="demo-trigger" id="demo-summon-btn" type="button" data-i18n-html="pg.summonBtn">按 <kbd>Alt</kbd>+<kbd>V</kbd> 唤起</button>
             </div>
             <div class="demo-editor-body">
-              <div class="editor-line"><span class="ln">1</span><span class="cm">// 点击右侧任意剪贴板条目，或用 ↑ ↓ + Enter 粘贴到此处</span></div>
+              <div class="editor-line"><span class="ln">1</span><span class="cm" data-i18n="pg.editorComment">// 点击右侧任意剪贴板条目，或用 ↑ ↓ + Enter 粘贴到此处</span></div>
               <div class="editor-line"><span class="ln">2</span><span class="kw">fn</span> <span class="fn">main</span>() {</div>
               <div class="editor-line active-line"><span class="ln">3</span><span class="indent">    </span><span id="demo-pasted-output" class="pasted-text">println!("Hello CCopy!");</span><span class="cursor-caret"></span></div>
               <div class="editor-line"><span class="ln">4</span>}</div>
             </div>
             <div class="demo-status-bar">
-              <span id="demo-paste-toast">就绪：等待粘贴</span>
-              <span>Windows / macOS 原生自动回贴</span>
+              <span id="demo-paste-toast" data-i18n="pg.toastReady">就绪：等待粘贴</span>
+              <span data-i18n="pg.autoPaste">Windows / macOS 原生自动回贴</span>
             </div>
           </div>
 
@@ -160,21 +170,21 @@
             <div class="ccopy-head">
               <span class="ccopy-title">CCopy</span>
               <div class="ccopy-head-icons">
-                <span class="pill-mini">已同步</span>
+                <span class="pill-mini" data-i18n="pg.synced">已同步</span>
               </div>
             </div>
             <div class="ccopy-search-wrap">
-              <input id="demo-search" type="text" placeholder="搜索历史记录（备注匹配优先）…" autocomplete="off" />
+              <input id="demo-search" type="text" placeholder="搜索历史记录（备注匹配优先）…" data-i18n-placeholder="pg.searchPlaceholder" autocomplete="off" />
             </div>
             <div class="ccopy-cats" id="demo-cats">
-              <button type="button" class="cat-pill is-active" data-cat="all">全部</button>
-              <button type="button" class="cat-pill" data-cat="marked">标记</button>
-              <button type="button" class="cat-pill" data-cat="text">文本</button>
-              <button type="button" class="cat-pill" data-cat="image">图片</button>
-              <button type="button" class="cat-pill" data-cat="files">文件</button>
+              <button type="button" class="cat-pill is-active" data-cat="all" data-i18n="pg.catAll">全部</button>
+              <button type="button" class="cat-pill" data-cat="marked" data-i18n="pg.catMarked">标记</button>
+              <button type="button" class="cat-pill" data-cat="text" data-i18n="pg.catText">文本</button>
+              <button type="button" class="cat-pill" data-cat="image" data-i18n="pg.catImage">图片</button>
+              <button type="button" class="cat-pill" data-cat="files" data-i18n="pg.catFiles">文件</button>
             </div>
             <div class="ccopy-list" id="demo-list"></div>
-            <div class="ccopy-foot">↑↓ 导航 · Enter 粘贴 · 点击切换分类</div>
+            <div class="ccopy-foot" data-i18n="pg.foot">↑↓ 导航 · Enter 粘贴 · 点击切换分类</div>
           </div>
         </div>
       </div>
@@ -184,9 +194,9 @@
     <section id="features" class="section section-alt">
       <div class="container">
         <div class="section-head reveal">
-          <span class="eyebrow">ARCHITECTURE &amp; CRAFT</span>
-          <h2>为高强度工作流打磨的每一处细节</h2>
-          <p>双阶段异步采集、像素指纹防回环与可视区纹理卸载，兼顾极速响应与长期稳定。</p>
+          <span class="eyebrow" data-i18n="feat.eyebrow">ARCHITECTURE &amp; CRAFT</span>
+          <h2 data-i18n="feat.title">为高强度工作流打磨的每一处细节</h2>
+          <p data-i18n="feat.desc">双阶段异步采集、像素指纹防回环与可视区纹理卸载，兼顾极速响应与长期稳定。</p>
         </div>
 
         <div class="bento-grid">
@@ -194,40 +204,40 @@
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15l3-3 3 3 4-5 3 4"/></svg>
             </div>
-            <h3>双阶段图片流水线 &amp; 可视区内存控制</h3>
-            <p>剪贴板监听线程只做毫秒级内存抓取，PNG 编码、300px 缩略图生成与原子落盘全部交由后台线程异步完成，连续多张截图零丢失；浏览长列表时仅保留可视区 ±1 屏纹理，隐藏面板自动释放内存。</p>
+            <h3 data-i18n="feat.c1Title">双阶段图片流水线 &amp; 可视区内存控制</h3>
+            <p data-i18n="feat.c1Desc">剪贴板监听线程只做毫秒级内存抓取，PNG 编码、300px 缩略图生成与原子落盘全部交由后台线程异步完成，连续多张截图零丢失；浏览长列表时仅保留可视区 ±1 屏纹理，隐藏面板自动释放内存。</p>
           </article>
 
           <article class="bento-card spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             </div>
-            <h3>多层防回环守卫</h3>
-            <p>结合系统剪贴板序号、256 像素 RGB 抽样指纹与写回窗口，彻底杜绝循环复制与误吞截图。</p>
+            <h3 data-i18n="feat.c2Title">多层防回环守卫</h3>
+            <p data-i18n="feat.c2Desc">结合系统剪贴板序号、256 像素 RGB 抽样指纹与写回窗口，彻底杜绝循环复制与误吞截图。</p>
           </article>
 
           <article class="bento-card spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </div>
-            <h3>备注豁免与置顶搜索</h3>
-            <p>按 <kbd>F2</kbd> 为重要片段加备注，自动清理永久豁免；搜索时备注命中自动排在最前。</p>
+            <h3 data-i18n="feat.c3Title">备注豁免与置顶搜索</h3>
+            <p data-i18n-html="feat.c3Desc">按 <kbd>F2</kbd> 为重要片段加备注，自动清理永久豁免；搜索时备注命中自动排在最前。</p>
           </article>
 
           <article class="bento-card spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
             </div>
-            <h3>纯键盘光标定位</h3>
-            <p>自动读取焦点编辑框光标坐标并防遮挡钳位；<kbd>Enter</kbd> 自动释放残留修饰键并精确回贴。</p>
+            <h3 data-i18n="feat.c4Title">纯键盘光标定位</h3>
+            <p data-i18n-html="feat.c4Desc">自动读取焦点编辑框光标坐标并防遮挡钳位；<kbd>Enter</kbd> 自动释放残留修饰键并精确回贴。</p>
           </article>
 
           <article class="bento-card bento-wide spotlight-card reveal">
             <div class="card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m8 17 4 4 4-4"/></svg>
             </div>
-            <h3>WebDAV 增量同步 &amp; 双源极速更新</h3>
-            <p>接入坚果云等标准 WebDAV 服务，基于 ETag 缓存增量拉取与 LWW 冲突合并，支持清空备注同步与限流退避；内置更新检查优先走 Gitee 国内镜像，失败自动降级 GitHub。</p>
+            <h3 data-i18n="feat.c5Title">WebDAV 增量同步 &amp; 双源极速更新</h3>
+            <p data-i18n="feat.c5Desc">接入坚果云等标准 WebDAV 服务，基于 ETag 缓存增量拉取与 LWW 冲突合并，支持清空备注同步与限流退避；内置更新检查优先走 Gitee 国内镜像，失败自动降级 GitHub。</p>
           </article>
         </div>
       </div>
@@ -237,8 +247,8 @@
     <section id="sync" class="section">
       <div class="container two-col">
         <div class="panel-box spotlight-card reveal">
-          <h3>WebDAV 多端同步拓扑</h3>
-          <p class="box-desc">由「仅同步标记内容」与「同步图片」两个正交开关控制，配合 ETag 缓存大幅降低请求频率。</p>
+          <h3 data-i18n="sync.title">WebDAV 多端同步拓扑</h3>
+          <p class="box-desc" data-i18n="sync.desc">由「仅同步标记内容」与「同步图片」两个正交开关控制，配合 ETag 缓存大幅降低请求频率。</p>
 
           <!-- 动态数据流 SVG -->
           <div class="sync-diagram" aria-hidden="true">
@@ -284,24 +294,24 @@
             <table>
               <thead>
                 <tr>
-                  <th>内容类型</th>
-                  <th>仅标记=开 + 图片=开</th>
-                  <th>仅标记=开 + 图片=关</th>
-                  <th>仅标记=关 + 图片=开</th>
+                  <th data-i18n="sync.thType">内容类型</th>
+                  <th data-i18n="sync.thC1">仅标记=开 + 图片=开</th>
+                  <th data-i18n="sync.thC2">仅标记=开 + 图片=关</th>
+                  <th data-i18n="sync.thC3">仅标记=关 + 图片=开</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>文本 / 文件</td>
-                  <td><span class="badge badge-blue">需有备注</span></td>
-                  <td><span class="badge badge-blue">需有备注</span></td>
-                  <td><span class="badge badge-green">全部同步</span></td>
+                  <td data-i18n="sync.rowText">文本 / 文件</td>
+                  <td><span class="badge badge-blue" data-i18n="sync.needNote">需有备注</span></td>
+                  <td><span class="badge badge-blue" data-i18n="sync.needNote">需有备注</span></td>
+                  <td><span class="badge badge-green" data-i18n="sync.allSync">全部同步</span></td>
                 </tr>
                 <tr>
-                  <td>图片</td>
-                  <td><span class="badge badge-blue">需有备注</span></td>
-                  <td><span class="badge badge-muted">不同步</span></td>
-                  <td><span class="badge badge-green">全部同步</span></td>
+                  <td data-i18n="sync.rowImage">图片</td>
+                  <td><span class="badge badge-blue" data-i18n="sync.needNote">需有备注</span></td>
+                  <td><span class="badge badge-muted" data-i18n="sync.noSync">不同步</span></td>
+                  <td><span class="badge badge-green" data-i18n="sync.allSync">全部同步</span></td>
                 </tr>
               </tbody>
             </table>
@@ -309,16 +319,16 @@
         </div>
 
         <div class="panel-box spotlight-card reveal">
-          <h3>全键盘快捷键一览</h3>
-          <p class="box-desc">无需鼠标即可完成检索、分类、备注编辑、删除与粘贴。</p>
+          <h3 data-i18n="keys.title">全键盘快捷键一览</h3>
+          <p class="box-desc" data-i18n="keys.desc">无需鼠标即可完成检索、分类、备注编辑、删除与粘贴。</p>
           <ul class="shortcut-list">
-            <li><span>唤起历史面板（支持自定义录制）</span><kbd>Alt + V</kbd></li>
-            <li><span>在历史列表中上下移动焦点</span><kbd>↑ / ↓</kbd></li>
-            <li><span>粘贴选中项到原窗口</span><kbd>Enter</kbd></li>
-            <li><span>循环切换分类筛选</span><kbd>Alt + ← / →</kbd></li>
-            <li><span>编辑当前选中项备注</span><kbd>F2</kbd></li>
-            <li><span>删除选中记录（搜索框有字时删字）</span><kbd>Del</kbd></li>
-            <li><span>关闭历史面板</span><kbd>Esc</kbd></li>
+            <li><span data-i18n="keys.k1">唤起历史面板（支持自定义录制）</span><kbd>Alt + V</kbd></li>
+            <li><span data-i18n="keys.k2">在历史列表中上下移动焦点</span><kbd>↑ / ↓</kbd></li>
+            <li><span data-i18n="keys.k3">粘贴选中项到原窗口</span><kbd>Enter</kbd></li>
+            <li><span data-i18n="keys.k4">循环切换分类筛选</span><kbd>Alt + ← / →</kbd></li>
+            <li><span data-i18n="keys.k5">编辑当前选中项备注</span><kbd>F2</kbd></li>
+            <li><span data-i18n="keys.k6">删除选中记录（搜索框有字时删字）</span><kbd>Del</kbd></li>
+            <li><span data-i18n="keys.k7">关闭历史面板</span><kbd>Esc</kbd></li>
           </ul>
         </div>
       </div>
@@ -328,43 +338,43 @@
     <section id="download" class="section section-alt">
       <div class="container">
         <div class="section-head reveal">
-          <span class="eyebrow">DOWNLOAD</span>
-          <h2>下载安装</h2>
-          <p id="download-subtitle">当前最新稳定版 <strong id="latest-tag">v0.4.10</strong>，自动匹配 GitHub Releases 与 Gitee 国内镜像直链。</p>
+          <span class="eyebrow" data-i18n="dl.eyebrow">DOWNLOAD</span>
+          <h2 data-i18n="dl.title">下载安装</h2>
+          <p id="download-subtitle" data-i18n-html="dl.subtitle">当前最新稳定版 <strong id="latest-tag">v0.5.0</strong>，自动匹配 GitHub Releases 与 Gitee 国内镜像直链。</p>
         </div>
 
         <div class="download-grid">
           <div class="download-card spotlight-card reveal">
             <div class="dl-meta">
               <span class="dl-platform">Windows (x64)</span>
-              <span class="dl-format">NSIS 安装包 (.exe)</span>
+              <span class="dl-format" data-i18n="dl.winFormat">NSIS 安装包 (.exe)</span>
             </div>
-            <h3>Windows 桌面版</h3>
-            <p>支持 Windows 10 / 11，内嵌托盘图标、开机自启动、全局热键录制与静默自动更新。</p>
+            <h3 data-i18n="dl.winTitle">Windows 桌面版</h3>
+            <p data-i18n="dl.winDesc">支持 Windows 10 / 11，内嵌托盘图标、开机自启动、全局热键录制与静默自动更新。</p>
             <div class="dl-actions">
-              <a id="dl-win-gitee" class="btn-primary magnetic" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener">Gitee 镜像下载</a>
-              <a id="dl-win-github" class="btn-secondary magnetic" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
+              <a id="dl-win-gitee" class="btn-primary magnetic" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener" data-i18n="dl.giteeBtn">Gitee 镜像下载</a>
+              <a id="dl-win-github" class="btn-secondary magnetic" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener" data-i18n="dl.githubBtn">GitHub 下载</a>
             </div>
           </div>
 
           <div class="download-card spotlight-card reveal">
             <div class="dl-meta">
               <span class="dl-platform">macOS</span>
-              <span class="dl-format">磁盘映像 (.dmg)</span>
+              <span class="dl-format" data-i18n="dl.macFormat">磁盘映像 (.dmg)</span>
             </div>
-            <h3>macOS 桌面版</h3>
-            <p>由 CI 流水线同步构建产出 DMG 安装包，支持从 GitHub 或 Gitee Releases 直接下载。</p>
+            <h3 data-i18n="dl.macTitle">macOS 桌面版</h3>
+            <p data-i18n="dl.macDesc">由 CI 流水线同步构建产出 DMG 安装包，支持从 GitHub 或 Gitee Releases 直接下载。</p>
             <div class="dl-actions">
-              <a id="dl-mac-gitee" class="btn-primary magnetic" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener">Gitee 镜像下载</a>
-              <a id="dl-mac-github" class="btn-secondary magnetic" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
+              <a id="dl-mac-gitee" class="btn-primary magnetic" href="https://gitee.com/ccgod/CCopy/releases" target="_blank" rel="noopener" data-i18n="dl.giteeBtn">Gitee 镜像下载</a>
+              <a id="dl-mac-github" class="btn-secondary magnetic" href="https://github.com/CGodX/CCopy/releases/latest" target="_blank" rel="noopener" data-i18n="dl.githubBtn">GitHub 下载</a>
             </div>
           </div>
         </div>
 
         <div class="source-build spotlight-card reveal">
-          <span class="source-label">源码编译</span>
+          <span class="source-label" data-i18n="dl.sourceLabel">源码编译</span>
           <code id="build-cmd">git clone https://github.com/CGodX/CCopy.git &amp;&amp; cd CCopy &amp;&amp; cargo build --release</code>
-          <button type="button" class="copy-cmd-btn" id="copy-cmd-btn">复制命令</button>
+          <button type="button" class="copy-cmd-btn" id="copy-cmd-btn" data-i18n="dl.copyCmd">复制命令</button>
         </div>
       </div>
     </section>
@@ -373,9 +383,9 @@
     <section id="changelog" class="section">
       <div class="container">
         <div class="section-head reveal">
-          <span class="eyebrow">CHANGELOG</span>
-          <h2>版本演进记录</h2>
-          <p>每一次迭代都来自真实使用场景的打磨与反馈。</p>
+          <span class="eyebrow" data-i18n="cl.eyebrow">CHANGELOG</span>
+          <h2 data-i18n="cl.title">版本演进记录</h2>
+          <p data-i18n="cl.desc">每一次迭代都来自真实使用场景的打磨与反馈。</p>
         </div>
 
         <div class="changelog-list">
@@ -385,11 +395,11 @@
               <span class="release-date">2026-12</span>
             </div>
             <div class="release-body">
-              <h3>紧凑卡片 UI 重构、图片文件预览与乱码自愈</h3>
+              <h3 data-i18n="cl.v0410Title">紧凑卡片 UI 重构、图片文件预览与乱码自愈</h3>
               <ul>
-                <li>全新紧凑自适应卡片布局：单行/多行按内容高度紧致排版，<code>560px</code> 高清全宽图片预览与悬浮操作胶囊，消除多余留白与悬停跳动。</li>
-                <li>支持图片文件缩略图预览：复制本地图片文件自动生成并缓存缩略图，长列表采用 Slint 真实高度同步 + 双阈值迟滞释放 + 可视区优先插队队列，彻底解决靠后位置图片闪烁与缺失。</li>
-                <li>剪贴板错位乱码拦截与启动自愈：自动识别并还原 UTF-8 <code>CF_HTML</code> 误写进 UTF-16LE 槽位产生的双字节乱码，实时清洗并自动修复存量历史记录。</li>
+                <li data-i18n-html="cl.v0410Li1">全新紧凑自适应卡片布局：单行/多行按内容高度紧致排版，<code>560px</code> 高清全宽图片预览与悬浮操作胶囊，消除多余留白与悬停跳动。</li>
+                <li data-i18n-html="cl.v0410Li2">支持图片文件缩略图预览：复制本地图片文件自动生成并缓存缩略图，长列表采用 Slint 真实高度同步 + 双阈值迟滞释放 + 可视区优先插队队列，彻底解决靠后位置图片闪烁与缺失。</li>
+                <li data-i18n-html="cl.v0410Li3">剪贴板错位乱码拦截与启动自愈：自动识别并还原 UTF-8 <code>CF_HTML</code> 误写进 UTF-16LE 槽位产生的双字节乱码，实时清洗并自动修复存量历史记录。</li>
               </ul>
             </div>
           </article>
@@ -400,12 +410,12 @@
               <span class="release-date">2026-12</span>
             </div>
             <div class="release-body">
-              <h3>剪贴板可靠性全面修复与 WebGL 官网上线</h3>
+              <h3 data-i18n="cl.v049Title">剪贴板可靠性全面修复与 WebGL 官网上线</h3>
               <ul>
-                <li>修复循环复制与连续截图丢失：双阶段异步采集、系统剪贴板序号 + 像素抽样指纹防回环，以及 <code>OpenClipboard</code> 退避重试。</li>
-                <li>修复长列表滚动缩略图错位与缺图：精确坐标布局配合可视区纹理动态加载/释放，原子写盘消除竞态。</li>
-                <li>修复备注去重保护、路径反斜杠搜索、WebDAV ETag 增量缓存、清空备注同步与搜索框 <code>Del</code> 键误删。</li>
-                <li>上线 CCopy 官网（GitHub Pages），并在设置页「关于」新增官网与 GitHub 直达入口。</li>
+                <li data-i18n-html="cl.v049Li1">修复循环复制与连续截图丢失：双阶段异步采集、系统剪贴板序号 + 像素抽样指纹防回环，以及 <code>OpenClipboard</code> 退避重试。</li>
+                <li data-i18n-html="cl.v049Li2">修复长列表滚动缩略图错位与缺图：精确坐标布局配合可视区纹理动态加载/释放，原子写盘消除竞态。</li>
+                <li data-i18n-html="cl.v049Li3">修复备注去重保护、路径反斜杠搜索、WebDAV ETag 增量缓存、清空备注同步与搜索框 <code>Del</code> 键误删。</li>
+                <li data-i18n-html="cl.v049Li4">上线 CCopy 官网（GitHub Pages），并在设置页「关于」新增官网与 GitHub 直达入口。</li>
               </ul>
             </div>
           </article>
@@ -416,11 +426,11 @@
               <span class="release-date">2026-11</span>
             </div>
             <div class="release-body">
-              <h3>缩略图内存优化与后台任务重构</h3>
+              <h3 data-i18n="cl.v048Title">缩略图内存优化与后台任务重构</h3>
               <ul>
-                <li>仅保留可视区域附近缩略图，隐藏面板后自动释放模型中的图片引用。</li>
-                <li>已有合格缩略图时直接读取 PNG 文件头尺寸，避免重复解码完整原图。</li>
-                <li>缩略图后台任务使用单工作线程，搜索和分类重载时淘汰旧任务。</li>
+                <li data-i18n-html="cl.v048Li1">仅保留可视区域附近缩略图，隐藏面板后自动释放模型中的图片引用。</li>
+                <li data-i18n-html="cl.v048Li2">已有合格缩略图时直接读取 PNG 文件头尺寸，避免重复解码完整原图。</li>
+                <li data-i18n-html="cl.v048Li3">缩略图后台任务使用单工作线程，搜索和分类重载时淘汰旧任务。</li>
               </ul>
             </div>
           </article>
@@ -431,11 +441,11 @@
               <span class="release-date">2026-07</span>
             </div>
             <div class="release-body">
-              <h3>WebDAV 多端同步 &amp; 双源更新检查</h3>
+              <h3 data-i18n="cl.v040Title">WebDAV 多端同步 &amp; 双源更新检查</h3>
               <ul>
-                <li>新增 WebDAV 多设备同步（支持坚果云等），采用 LWW 合并策略、删除墓碑与限流退避。</li>
-                <li>新增 Gitee 仓库与 Release 自动镜像，应用内检查更新优先走 Gitee，失败自动降级 GitHub。</li>
-                <li>设置页升级为「通用 / 清理 / 同步」三栏分段控件，新增测试连接与 Toast 提示。</li>
+                <li data-i18n-html="cl.v040Li1">新增 WebDAV 多设备同步（支持坚果云等），采用 LWW 合并策略、删除墓碑与限流退避。</li>
+                <li data-i18n-html="cl.v040Li2">新增 Gitee 仓库与 Release 自动镜像，应用内检查更新优先走 Gitee，失败自动降级 GitHub。</li>
+                <li data-i18n-html="cl.v040Li3">设置页升级为「通用 / 清理 / 同步」三栏分段控件，新增测试连接与 Toast 提示。</li>
               </ul>
             </div>
           </article>
@@ -446,11 +456,11 @@
               <span class="release-date">2026-06 – 07</span>
             </div>
             <div class="release-body">
-              <h3>分类、图片预览、固钉与自动更新</h3>
+              <h3 data-i18n="cl.v030Title">分类、图片预览、固钉与自动更新</h3>
               <ul>
-                <li>新增异步缩略图加载、窗口固钉模式、统计面板、类型标签与快捷键提示栏。</li>
-                <li>支持 <kbd>Del</kbd> 删除、<kbd>F2</kbd> 备注编辑，搜索结果备注匹配优先置顶。</li>
-                <li>支持全局热键录制、开机自启动、自动清理规则及应用内一键静默更新。</li>
+                <li data-i18n-html="cl.v030Li1">新增异步缩略图加载、窗口固钉模式、统计面板、类型标签与快捷键提示栏。</li>
+                <li data-i18n-html="cl.v030Li2">支持 <kbd>Del</kbd> 删除、<kbd>F2</kbd> 备注编辑，搜索结果备注匹配优先置顶。</li>
+                <li data-i18n-html="cl.v030Li3">支持全局热键录制、开机自启动、自动清理规则及应用内一键静默更新。</li>
               </ul>
             </div>
           </article>
@@ -463,17 +473,18 @@
     <div class="container footer-inner">
       <div class="footer-brand">
         <img src="./assets/logo.svg" alt="CCopy" width="20" height="20" />
-        <span>CCopy · Rust + Slint 轻量级剪贴板历史工具</span>
+        <span data-i18n="footer.tagline">CCopy · Rust + Slint 轻量级剪贴板历史工具</span>
       </div>
       <div class="footer-links">
         <a href="https://github.com/CGodX/CCopy" target="_blank" rel="noopener">GitHub</a>
         <a href="https://gitee.com/ccgod/CCopy" target="_blank" rel="noopener">Gitee</a>
         <a href="https://github.com/CGodX/CCopy/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/CGodX/CCopy/issues" target="_blank" rel="noopener">问题反馈</a>
+        <a href="https://github.com/CGodX/CCopy/issues" target="_blank" rel="noopener" data-i18n="footer.issues">问题反馈</a>
       </div>
     </div>
   </footer>
 
+  <script src="./i18n.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

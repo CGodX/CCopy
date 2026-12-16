@@ -50,7 +50,10 @@ pub fn check() -> Result<CheckResult, String> {
                 Ok(result) => return Ok(result),
                 Err(e) => e,
             };
-            Err(format!("Gitee 失败: {gitee_err}; GitHub 失败: {github_err}"))
+            Err(crate::i18n::tf(
+                "err.updater_both_failed",
+                &[("gitee", &gitee_err), ("github", &github_err)],
+            ))
         }
     }
 }
@@ -58,8 +61,8 @@ pub fn check() -> Result<CheckResult, String> {
 /// 从指定源拉取最新 Release 并与当前版本对比
 fn check_from(api_url: &str) -> Result<CheckResult, String> {
     let body = http_get_text_with_retry(api_url, 15)?;
-    let release: Release =
-        serde_json::from_str(&body).map_err(|e| format!("解析 Release 信息失败: {e}"))?;
+    let release: Release = serde_json::from_str(&body)
+        .map_err(|e| crate::i18n::tf("err.updater_parse_release", &[("error", &e.to_string())]))?;
 
     // 版本号去掉 v 前缀
     let remote_version = release.tag_name.trim_start_matches('v').to_string();
@@ -73,7 +76,7 @@ fn check_from(api_url: &str) -> Result<CheckResult, String> {
         .iter()
         .find(|a| a.name.ends_with("-setup.exe"))
         .map(|a| a.browser_download_url.clone())
-        .ok_or_else(|| "未找到 Windows 安装包".to_string())?;
+        .ok_or_else(|| crate::i18n::t("err.updater_no_windows_installer"))?;
 
     Ok(CheckResult::Available(UpdateInfo {
         version: remote_version,
@@ -127,12 +130,18 @@ fn http_get_text_with_retry(url: &str, timeout_secs: u64) -> Result<String, Stri
         match http_get_text_once(url, timeout_secs) {
             Ok(s) => return Ok(s),
             Err(e) => {
-                last_err = format!("第{}次失败: {e}", i + 1);
+                last_err = crate::i18n::tf(
+                    "err.updater_attempt_failed",
+                    &[("attempt", &(i + 1).to_string()), ("error", &e)],
+                );
                 std::thread::sleep(Duration::from_secs(1));
             }
         }
     }
-    Err(format!("网络请求失败（已重试3次）{last_err}"))
+    Err(crate::i18n::tf(
+        "err.updater_network_retries",
+        &[("last", &last_err)],
+    ))
 }
 
 /// 单次 GET 请求返回文本
@@ -152,7 +161,7 @@ fn http_get_text_once(url: &str, timeout_secs: u64) -> Result<String, String> {
     resp.into_body()
         .into_reader()
         .read_to_string(&mut buf)
-        .map_err(|e| format!("读取响应失败: {e}"))?;
+        .map_err(|e| crate::i18n::tf("err.updater_read_response", &[("error", &e.to_string())]))?;
     Ok(buf)
 }
 
@@ -167,9 +176,11 @@ fn http_download(url: &str, dest: &PathBuf, timeout_secs: u64) -> Result<(), Str
         .get(url)
         .header("User-Agent", "CCopy-Updater")
         .call()
-        .map_err(|e| format!("下载失败: {e}"))?;
+        .map_err(|e| crate::i18n::tf("err.updater_download", &[("error", &e.to_string())]))?;
     let mut reader = resp.into_body().into_reader();
-    let mut file = std::fs::File::create(dest).map_err(|e| format!("创建文件失败: {e}"))?;
-    std::io::copy(&mut reader, &mut file).map_err(|e| format!("写入文件失败: {e}"))?;
+    let mut file = std::fs::File::create(dest)
+        .map_err(|e| crate::i18n::tf("err.updater_create_file", &[("error", &e.to_string())]))?;
+    std::io::copy(&mut reader, &mut file)
+        .map_err(|e| crate::i18n::tf("err.updater_write_file", &[("error", &e.to_string())]))?;
     Ok(())
 }

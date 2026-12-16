@@ -355,12 +355,12 @@ fn item_to_history_item(item: &ClipboardItem) -> (HistoryItem, Option<ThumbJob>)
         ClipboardKind::Files => {
             let prefix = "[文件] ";
             let txt = item.preview.strip_prefix(prefix).unwrap_or(&item.preview).to_string();
-            ("文件".to_string(), txt)
+            (crate::i18n::t("main.tag.file"), txt)
         }
         ClipboardKind::Image => {
             let prefix = "[图片] ";
             let txt = item.preview.strip_prefix(prefix).unwrap_or(&item.preview).to_string();
-            ("图片".to_string(), txt)
+            (crate::i18n::t("main.tag.image"), txt)
         }
         _ => (String::new(), compact_preview_text(&item.preview)),
     };

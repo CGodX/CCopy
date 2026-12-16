@@ -1,9 +1,11 @@
 import { ScrollView } from "std-widgets.slint";
+import { I18n, LanguageOption } from "i18n.slint";
 
 export component SettingsWindow inherits Window {
     width: 460px;
     height: 660px;
-    title: "CCopy 设置";
+    title: I18n.settings_window_title;
+    icon: @image-url("../../assets/icons/app-icon.png");
     background: #1c1c1e;
     no-frame: true;
     always-on-top: true;
@@ -14,6 +16,11 @@ export component SettingsWindow inherits Window {
     in-out property <bool> hotkey_recording;
     // 开机自启开关
     in-out property <bool> autostart_enabled;
+    // 语言设置：code ("auto" / "zh-CN" / ...), 当前按钮展示文案，下拉菜单选项与展开态
+    in-out property <string> language_code;
+    in-out property <string> language_display;
+    in property <[LanguageOption]> language_options;
+    in-out property <bool> language_menu_open;
     // 最大历史数输入（空=不限制）
     in-out property <string> max_history_input;
     // 最大保留天数输入（空=不限制）
@@ -65,6 +72,7 @@ export component SettingsWindow inherits Window {
     // 录制到按键：key文本 / ctrl / alt / shift
     callback hotkey_recorded(string, bool, bool, bool);
     callback toggle_autostart();
+    callback language_changed(string);
     // 应用自动清理规则（最大记录数 + 最大保留天数）
     callback apply_cleanup_rules();
 
@@ -109,7 +117,11 @@ export component SettingsWindow inherits Window {
                     accept
                 }
             } else if event.text == Key.Escape {
-                root.close_requested();
+                if root.language_menu_open {
+                    root.language_menu_open = false;
+                } else {
+                    root.close_requested();
+                }
                 accept
             } else {
                 reject
@@ -139,7 +151,7 @@ export component SettingsWindow inherits Window {
 
                     Text {
                         x: 0;
-                        text: "设置";
+                        text: I18n.settings_title;
                         color: #f5f5f7;
                         font-size: 18px;
                         font-weight: 700;
@@ -196,7 +208,7 @@ export component SettingsWindow inherits Window {
                             }
 
                             Text {
-                                text: "通用";
+                                text: I18n.settings_tab_general;
                                 color: root.active_tab == 0 ? #f5f5f7 : #8e8e93;
                                 font-size: 13px;
                                 font-weight: root.active_tab == 0 ? 600 : 400;
@@ -218,7 +230,7 @@ export component SettingsWindow inherits Window {
                             }
 
                             Text {
-                                text: "清理";
+                                text: I18n.settings_tab_cleanup;
                                 color: root.active_tab == 1 ? #f5f5f7 : #8e8e93;
                                 font-size: 13px;
                                 font-weight: root.active_tab == 1 ? 600 : 400;
@@ -240,7 +252,7 @@ export component SettingsWindow inherits Window {
                             }
 
                             Text {
-                                text: "同步";
+                                text: I18n.settings_tab_sync;
                                 color: root.active_tab == 2 ? #f5f5f7 : #8e8e93;
                                 font-size: 13px;
                                 font-weight: root.active_tab == 2 ? 600 : 400;
@@ -270,7 +282,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 10px;
 
                                 Text {
-                                    text: "唤起快捷键";
+                                    text: I18n.settings_general_hotkey;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -289,7 +301,7 @@ export component SettingsWindow inherits Window {
                                         spacing: 8px;
 
                                         Text {
-                                            text: root.hotkey_recording ? "按下新的快捷键…" : root.hotkey_display;
+                                            text: root.hotkey_recording ? I18n.settings_general_hotkey_recording : root.hotkey_display;
                                             color: root.hotkey_recording ? #007aff : #f5f5f7;
                                             font-size: 14px;
                                             vertical-alignment: center;
@@ -297,7 +309,7 @@ export component SettingsWindow inherits Window {
                                         }
 
                                         Rectangle {
-                                            width: 64px;
+                                            width: max(64px, record_label.preferred-width + 20px);
                                             height: 30px;
                                             y: (parent.height - self.height) / 2;
                                             border-radius: 8px;
@@ -310,8 +322,8 @@ export component SettingsWindow inherits Window {
                                                 }
                                             }
 
-                                            Text {
-                                                text: "录制";
+                                            record_label := Text {
+                                                text: I18n.settings_general_record;
                                                 color: #aeaeb2;
                                                 font-size: 13px;
                                                 horizontal-alignment: center;
@@ -328,7 +340,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "开机自启动";
+                                    text: I18n.settings_general_autostart;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -364,6 +376,62 @@ export component SettingsWindow inherits Window {
                                 }
                             }
 
+                            HorizontalLayout {
+                                // 界面语言选择
+                                height: 34px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: I18n.settings_general_language;
+                                    color: #aeaeb2;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+
+                                Rectangle {
+                                    width: max(140px, lang_btn_text.preferred-width + 36px);
+                                    height: 32px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 8px;
+                                    background: lang_picker_btn.has-hover ? #3a3a3c : #2c2c2e;
+                                    border-width: 1px;
+                                    border-color: root.language_menu_open ? #007aff : #3a3a3c;
+
+                                    lang_picker_btn := TouchArea {
+                                        clicked => {
+                                            root.language_menu_open = !root.language_menu_open;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 10px;
+                                        spacing: 6px;
+
+                                        lang_btn_text := Text {
+                                            horizontal-stretch: 1;
+                                            text: root.language_display;
+                                            color: #f5f5f7;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: "▾";
+                                            color: #8e8e93;
+                                            font-size: 12px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
                             Rectangle {
                                 // 分隔线
                                 height: 1px;
@@ -375,7 +443,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 10px;
 
                                 Text {
-                                    text: "统计";
+                                    text: I18n.settings_stats_title;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -398,7 +466,7 @@ export component SettingsWindow inherits Window {
                                             spacing: 2px;
 
                                             Text {
-                                                text: "总条数";
+                                                text: I18n.settings_stats_total;
                                                 color: #8e8e93;
                                                 font-size: 11px;
                                             }
@@ -425,7 +493,7 @@ export component SettingsWindow inherits Window {
                                             spacing: 2px;
 
                                             Text {
-                                                text: "有备注";
+                                                text: I18n.settings_stats_marked;
                                                 color: #8e8e93;
                                                 font-size: 11px;
                                             }
@@ -457,7 +525,7 @@ export component SettingsWindow inherits Window {
                                             spacing: 2px;
 
                                             Text {
-                                                text: "文本";
+                                                text: I18n.settings_stats_text;
                                                 color: #8e8e93;
                                                 font-size: 11px;
                                             }
@@ -484,7 +552,7 @@ export component SettingsWindow inherits Window {
                                             spacing: 2px;
 
                                             Text {
-                                                text: "图片";
+                                                text: I18n.settings_stats_image;
                                                 color: #8e8e93;
                                                 font-size: 11px;
                                             }
@@ -511,7 +579,7 @@ export component SettingsWindow inherits Window {
                                             spacing: 2px;
 
                                             Text {
-                                                text: "文件";
+                                                text: I18n.settings_stats_files;
                                                 color: #8e8e93;
                                                 font-size: 11px;
                                             }
@@ -532,7 +600,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 10px;
 
                                 Text {
-                                    text: "更新";
+                                    text: I18n.settings_update_title;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -552,7 +620,7 @@ export component SettingsWindow inherits Window {
 
                                     Rectangle {
                                     // 检查更新按钮
-                                        width: 80px;
+                                        width: max(80px, check_btn_label.preferred-width + 20px);
                                         height: 30px;
                                         border-radius: 8px;
                                         background: check_btn.has-hover ? #3a3a3c : #2c2c2e;
@@ -566,8 +634,8 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
 
-                                        Text {
-                                            text: "检查更新";
+                                        check_btn_label := Text {
+                                            text: I18n.settings_update_check;
                                             color: root.update_busy ? #48484a : #aeaeb2;
                                             font-size: 12px;
                                             horizontal-alignment: center;
@@ -577,7 +645,7 @@ export component SettingsWindow inherits Window {
 
                                     // 立即更新按钮
                                     if root.update_available: Rectangle {
-                                        width: 80px;
+                                        width: max(80px, do_update_label.preferred-width + 20px);
                                         height: 30px;
                                         border-radius: 8px;
                                         background: do_update_btn.has-hover ? #2e8dff : #007aff;
@@ -589,8 +657,8 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
 
-                                        Text {
-                                            text: "立即更新";
+                                        do_update_label := Text {
+                                            text: I18n.settings_update_install;
                                             color: #ffffff;
                                             font-size: 12px;
                                             font-weight: 600;
@@ -624,14 +692,12 @@ export component SettingsWindow inherits Window {
                                 }
 
                                 Text {
-                                    text: "轻量级剪贴板历史工具";
+                                    text: I18n.settings_about_tagline;
                                     color: #48484a;
                                     font-size: 12px;
                                     vertical-alignment: center;
-                                }
-
-                                Rectangle {
                                     horizontal-stretch: 1;
+                                    overflow: elide;
                                 }
 
                                 Rectangle {
@@ -645,7 +711,7 @@ export component SettingsWindow inherits Window {
                                     }
 
                                     website_label := Text {
-                                        text: "官网";
+                                        text: I18n.settings_about_website;
                                         color: website_link.has-hover ? #007aff : #8e8e93;
                                         font-size: 12px;
                                         vertical-alignment: center;
@@ -696,16 +762,17 @@ export component SettingsWindow inherits Window {
                                 spacing: 10px;
 
                                 Text {
-                                    text: "自动清理规则";
+                                    text: I18n.settings_cleanup_auto_title;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
                                 }
 
                                 Text {
-                                    text: "留空 = 不限制 · 添加备注的记录不会被自动清理";
+                                    text: I18n.settings_cleanup_auto_hint;
                                     color: #6e6e73;
                                     font-size: 12px;
+                                    wrap: word-wrap;
                                 }
 
                                 HorizontalLayout {
@@ -713,11 +780,12 @@ export component SettingsWindow inherits Window {
                                     spacing: 10px;
 
                                     Text {
-                                        text: "最大记录数";
+                                        text: I18n.settings_cleanup_max_history;
                                         color: #8e8e93;
                                         font-size: 13px;
                                         vertical-alignment: center;
-                                        width: 80px;
+                                        width: 120px;
+                                        overflow: elide;
                                     }
 
                                     Rectangle {
@@ -755,11 +823,12 @@ export component SettingsWindow inherits Window {
                                     spacing: 10px;
 
                                     Text {
-                                        text: "保留天数";
+                                        text: I18n.settings_cleanup_max_age_days;
                                         color: #8e8e93;
                                         font-size: 13px;
                                         vertical-alignment: center;
-                                        width: 80px;
+                                        width: 120px;
+                                        overflow: elide;
                                     }
 
                                     Rectangle {
@@ -797,7 +866,7 @@ export component SettingsWindow inherits Window {
                                     alignment: end;
 
                                     Rectangle {
-                                        width: 80px;
+                                        width: max(80px, apply_rules_label.preferred-width + 24px);
                                         height: 32px;
                                         border-radius: 8px;
                                         background: apply_rules_btn.has-hover ? #3a3a3c : #2c2c2e;
@@ -810,8 +879,8 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
 
-                                        Text {
-                                            text: "应用";
+                                        apply_rules_label := Text {
+                                            text: I18n.settings_cleanup_apply;
                                             color: #aeaeb2;
                                             font-size: 13px;
                                             horizontal-alignment: center;
@@ -832,7 +901,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 10px;
 
                                 Text {
-                                    text: "手动清理";
+                                    text: I18n.settings_cleanup_manual_title;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -854,7 +923,7 @@ export component SettingsWindow inherits Window {
                                     }
 
                                     Text {
-                                        text: "清空未标记记录";
+                                        text: I18n.settings_cleanup_clear_unnoted;
                                         color: #aeaeb2;
                                         font-size: 14px;
                                         horizontal-alignment: center;
@@ -878,7 +947,7 @@ export component SettingsWindow inherits Window {
                                     }
 
                                     Text {
-                                        text: "清空全部记录（含备注）";
+                                        text: I18n.settings_cleanup_clear_all;
                                         color: #ff453a;
                                         font-size: 14px;
                                         horizontal-alignment: center;
@@ -906,7 +975,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "启用同步";
+                                    text: I18n.settings_sync_enable;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -948,7 +1017,7 @@ export component SettingsWindow inherits Window {
 
                                 HorizontalLayout {
                                     Text {
-                                        text: "WebDAV 地址";
+                                        text: I18n.settings_sync_webdav_url;
                                         color: #aeaeb2;
                                         font-size: 13px;
                                         font-weight: 500;
@@ -966,9 +1035,10 @@ export component SettingsWindow inherits Window {
                                         }
 
                                         Text {
-                                            text: "示例：https://dav.jianguoyun.com/dav/CCopy";
+                                            text: I18n.settings_sync_webdav_placeholder;
                                             color: url_example.has-hover ? #007aff : #6e6e73;
                                             font-size: 11px;
+                                            overflow: elide;
                                         }
                                     }
                                 }
@@ -997,7 +1067,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "用户名";
+                                    text: I18n.settings_sync_username;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -1027,7 +1097,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "密码";
+                                    text: I18n.settings_sync_password;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -1100,7 +1170,7 @@ export component SettingsWindow inherits Window {
                                     spacing: 8px;
 
                                     Text {
-                                        text: "仅同步标记内容";
+                                        text: I18n.settings_sync_marked_only;
                                         color: #aeaeb2;
                                         font-size: 13px;
                                         font-weight: 500;
@@ -1137,9 +1207,10 @@ export component SettingsWindow inherits Window {
                                 }
 
                                 Text {
-                                    text: "开启后所有内容（含图片）需有备注才同步";
+                                    text: I18n.settings_sync_marked_only_hint;
                                     color: #636366;
                                     font-size: 11px;
+                                    wrap: word-wrap;
                                 }
                             }
 
@@ -1149,7 +1220,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "同步图片";
+                                    text: I18n.settings_sync_sync_images;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -1190,7 +1261,7 @@ export component SettingsWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "保留期（月）";
+                                    text: I18n.settings_sync_retain_months;
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
@@ -1222,7 +1293,7 @@ export component SettingsWindow inherits Window {
                                 alignment: end;
 
                                 Rectangle {
-                                    width: 80px;
+                                    width: max(72px, apply_sync_label.preferred-width + 20px);
                                     height: 32px;
                                     border-radius: 8px;
                                     background: apply_sync_btn.has-hover ? #3a3a3c : #2c2c2e;
@@ -1235,8 +1306,8 @@ export component SettingsWindow inherits Window {
                                         }
                                     }
 
-                                    Text {
-                                        text: "应用";
+                                    apply_sync_label := Text {
+                                        text: I18n.settings_sync_apply;
                                         color: #aeaeb2;
                                         font-size: 13px;
                                         horizontal-alignment: center;
@@ -1245,7 +1316,7 @@ export component SettingsWindow inherits Window {
                                 }
 
                                 Rectangle {
-                                    width: 90px;
+                                    width: max(84px, test_conn_label.preferred-width + 20px);
                                     height: 32px;
                                     border-radius: 8px;
                                     background: test_conn_btn.has-hover ? #3a5a3a : #2a4a2a;
@@ -1258,8 +1329,8 @@ export component SettingsWindow inherits Window {
                                         }
                                     }
 
-                                    Text {
-                                        text: "测试连接";
+                                    test_conn_label := Text {
+                                        text: I18n.settings_sync_test_connection;
                                         color: #34c759;
                                         font-size: 13px;
                                         horizontal-alignment: center;
@@ -1268,7 +1339,7 @@ export component SettingsWindow inherits Window {
                                 }
 
                                 Rectangle {
-                                    width: 90px;
+                                    width: max(84px, sync_now_label.preferred-width + 20px);
                                     height: 32px;
                                     border-radius: 8px;
                                     background: sync_now_btn.has-hover ? #2e8dff : #007aff;
@@ -1279,8 +1350,8 @@ export component SettingsWindow inherits Window {
                                         }
                                     }
 
-                                    Text {
-                                        text: "立即同步";
+                                    sync_now_label := Text {
+                                        text: I18n.settings_sync_sync_now;
                                         color: #ffffff;
                                         font-size: 13px;
                                         font-weight: 600;
@@ -1355,7 +1426,7 @@ export component SettingsWindow inherits Window {
                 x: 24px;
                 y: 24px;
                 width: parent.width - 48px;
-                text: root.confirm_kind == "all" ? "将清空全部记录（含备注），不可恢复，确认？" : "将清空所有未标记记录，确认？";
+                text: root.confirm_kind == "all" ? I18n.settings_confirm_clear_all : I18n.settings_confirm_clear_unnoted;
                 color: #f5f5f7;
                 font-size: 14px;
                 horizontal-alignment: center;
@@ -1380,7 +1451,7 @@ export component SettingsWindow inherits Window {
                 }
 
                 Text {
-                    text: "取消";
+                    text: I18n.settings_confirm_cancel;
                     color: #aeaeb2;
                     font-size: 14px;
                     horizontal-alignment: center;
@@ -1405,12 +1476,82 @@ export component SettingsWindow inherits Window {
                 }
 
                 Text {
-                    text: root.confirm_countdown > 0 ? "确认 (" + root.confirm_countdown + "s)" : "确认";
+                    text: root.confirm_countdown > 0 ? (I18n.settings_confirm_ok + " (" + root.confirm_countdown + "s)") : I18n.settings_confirm_ok;
                     color: #ff453a;
                     font-size: 14px;
                     font-weight: 600;
                     horizontal-alignment: center;
                     vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // 语言选择弹层：位于顶层，避免被 ScrollView 裁切
+    if root.language_menu_open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #00000066;
+
+        TouchArea {
+            clicked => {
+                root.language_menu_open = false;
+            }
+        }
+
+        Rectangle {
+            x: (parent.width - 240px) / 2;
+            y: (parent.height - 376px) / 2;
+            width: 240px;
+            height: 376px;
+            background: #242428;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #3a3a3c;
+
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+
+                for opt in root.language_options: Rectangle {
+                    height: 32px;
+                    border-radius: 7px;
+                    background: root.language_code == opt.code ? #007aff33 : (lang_opt_touch.has-hover ? #34343a : transparent);
+
+                    lang_opt_touch := TouchArea {
+                        clicked => {
+                            root.language_menu_open = false;
+                            root.language_changed(opt.code);
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: opt.label;
+                            color: root.language_code == opt.code ? #5ac8fa : #f5f5f7;
+                            font-size: 13px;
+                            font-weight: root.language_code == opt.code ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        if root.language_code == opt.code: Text {
+                            text: "✓";
+                            color: #5ac8fa;
+                            font-size: 13px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
             }
         }
