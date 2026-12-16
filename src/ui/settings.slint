@@ -268,14 +268,12 @@ export component SettingsWindow inherits Window {
                     vertical-stretch: 1;
 
                     // ===== 通用 Tab =====
-                    if root.active_tab == 0: ScrollView {
+                    if root.active_tab == 0: VerticalLayout {
                         x: 0;
                         y: 0;
                         width: 100%;
                         height: 100%;
-
-                        VerticalLayout {
-                            spacing: 20px;
+                        spacing: 14px;
 
                             VerticalLayout {
                                 // 快捷键
@@ -422,11 +420,18 @@ export component SettingsWindow inherits Window {
                                             overflow: elide;
                                         }
 
-                                        Text {
-                                            text: "▾";
-                                            color: #8e8e93;
-                                            font-size: 12px;
-                                            vertical-alignment: center;
+                                        Rectangle {
+                                            width: 14px;
+                                            height: 32px;
+
+                                            Image {
+                                                x: 0;
+                                                y: 9px;
+                                                width: 14px;
+                                                height: 14px;
+                                                colorize: #8e8e93;
+                                                source: @image-url("../../assets/icons/chevron-down.svg");
+                                            }
                                         }
                                     }
                                 }
@@ -595,8 +600,15 @@ export component SettingsWindow inherits Window {
                                 }
                             }
 
-                            VerticalLayout {
-                            // 更新
+                            Rectangle {
+                                // 分隔线
+                                height: 1px;
+                                background: #2c2c2e;
+                            }
+
+                            // 更新（单行紧凑布局：标题 + 状态 + 操作按钮）
+                            HorizontalLayout {
+                                height: 32px;
                                 spacing: 10px;
 
                                 Text {
@@ -604,67 +616,66 @@ export component SettingsWindow inherits Window {
                                     color: #aeaeb2;
                                     font-size: 13px;
                                     font-weight: 500;
+                                    vertical-alignment: center;
                                 }
 
-                                HorizontalLayout {
-                                    spacing: 8px;
+                                Text {
+                                    text: root.update_status;
+                                    color: #6e6e73;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
 
-                                    Text {
-                                        text: root.update_status;
-                                        color: #6e6e73;
-                                        font-size: 12px;
-                                        vertical-alignment: center;
-                                        horizontal-stretch: 1;
-                                        overflow: elide;
-                                    }
-
-                                    Rectangle {
+                                Rectangle {
                                     // 检查更新按钮
-                                        width: max(80px, check_btn_label.preferred-width + 20px);
-                                        height: 30px;
-                                        border-radius: 8px;
-                                        background: check_btn.has-hover ? #3a3a3c : #2c2c2e;
-                                        border-width: 1px;
-                                        border-color: #48484a;
+                                    width: max(80px, check_btn_label.preferred-width + 20px);
+                                    height: 30px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 8px;
+                                    background: check_btn.has-hover ? #3a3a3c : #2c2c2e;
+                                    border-width: 1px;
+                                    border-color: #48484a;
 
-                                        check_btn := TouchArea {
-                                            enabled: !root.update_busy;
-                                            clicked => {
-                                                root.check_update();
-                                            }
-                                        }
-
-                                        check_btn_label := Text {
-                                            text: I18n.settings_update_check;
-                                            color: root.update_busy ? #48484a : #aeaeb2;
-                                            font-size: 12px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                    check_btn := TouchArea {
+                                        enabled: !root.update_busy;
+                                        clicked => {
+                                            root.check_update();
                                         }
                                     }
 
-                                    // 立即更新按钮
-                                    if root.update_available: Rectangle {
-                                        width: max(80px, do_update_label.preferred-width + 20px);
-                                        height: 30px;
-                                        border-radius: 8px;
-                                        background: do_update_btn.has-hover ? #2e8dff : #007aff;
+                                    check_btn_label := Text {
+                                        text: I18n.settings_update_check;
+                                        color: root.update_busy ? #48484a : #aeaeb2;
+                                        font-size: 12px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
 
-                                        do_update_btn := TouchArea {
-                                            enabled: !root.update_busy;
-                                            clicked => {
-                                                root.do_update(root.update_url);
-                                            }
-                                        }
+                                // 立即更新按钮
+                                if root.update_available: Rectangle {
+                                    width: max(80px, do_update_label.preferred-width + 20px);
+                                    height: 30px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 8px;
+                                    background: do_update_btn.has-hover ? #2e8dff : #007aff;
 
-                                        do_update_label := Text {
-                                            text: I18n.settings_update_install;
-                                            color: #ffffff;
-                                            font-size: 12px;
-                                            font-weight: 600;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                    do_update_btn := TouchArea {
+                                        enabled: !root.update_busy;
+                                        clicked => {
+                                            root.do_update(root.update_url);
                                         }
+                                    }
+
+                                    do_update_label := Text {
+                                        text: I18n.settings_update_install;
+                                        color: #ffffff;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
                                     }
                                 }
                             }
@@ -743,7 +754,6 @@ export component SettingsWindow inherits Window {
                                     }
                                 }
                             }
-                        }
                     }
 
                     // ===== 清理 Tab =====
@@ -1516,6 +1526,7 @@ export component SettingsWindow inherits Window {
             VerticalLayout {
                 padding: 8px;
                 spacing: 4px;
+                alignment: start;
 
                 for opt in root.language_options: Rectangle {
                     height: 32px;
@@ -1544,12 +1555,18 @@ export component SettingsWindow inherits Window {
                             overflow: elide;
                         }
 
-                        if root.language_code == opt.code: Text {
-                            text: "✓";
-                            color: #5ac8fa;
-                            font-size: 13px;
-                            font-weight: 700;
-                            vertical-alignment: center;
+                        if root.language_code == opt.code: Rectangle {
+                            width: 14px;
+                            height: 32px;
+
+                            Image {
+                                x: 0;
+                                y: 9px;
+                                width: 14px;
+                                height: 14px;
+                                colorize: #5ac8fa;
+                                source: @image-url("../../assets/icons/check.svg");
+                            }
                         }
                     }
                 }

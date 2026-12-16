@@ -1202,7 +1202,7 @@
   }
 
   let currentLang = detectLanguage();
-  let currentReleaseTag = 'v0.5.0';
+  let currentReleaseTag = 'v0.5.1';
   const listeners = [];
 
   function t(key, vars) {

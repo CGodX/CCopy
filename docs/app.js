@@ -267,7 +267,7 @@
       { id: 1, cat: 'text', tag: 'Rust', text: 'storage.upsert_synced_item(&cli_item)?;', note: tr('pg.item1Note') },
       { id: 2, cat: 'image', tag: tr('pg.tagImage'), text: tr('pg.item2Text'), note: tr('pg.item2Note') },
       { id: 3, cat: 'text', tag: '', text: 'https://dav.jianguoyun.com/dav/CCopy', note: tr('pg.item3Note') },
-      { id: 4, cat: 'files', tag: tr('pg.tagFile'), text: 'CCopy_0.5.0_x64-setup.exe', note: '' },
+      { id: 4, cat: 'files', tag: tr('pg.tagFile'), text: 'CCopy_0.5.1_x64-setup.exe', note: '' },
       { id: 5, cat: 'text', tag: '', text: 'cargo packager --release --formats nsis', note: '' },
     ];
   }
