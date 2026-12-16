@@ -1,4 +1,22 @@
-# CCopy
+<div align="center">
+  <img src="docs/assets/logo.svg" width="80" height="80" alt="" />
+  <h1>CCopy</h1>
+  <p>Windows 和 macOS 剪贴板历史工具，用 Rust 和 Slint 构建。</p>
+  <p>按 <kbd>Alt</kbd> + <kbd>V</kbd> 找回复制过的文字、截图和文件，按 <kbd>Enter</kbd> 恢复到剪贴板。</p>
+  <p>
+    <a href="https://github.com/CGodX/CCopy/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/CGodX/CCopy?style=for-the-badge&amp;logo=github&amp;labelColor=252B38&amp;color=1565CF" /></a>
+    <a href="https://github.com/CGodX/CCopy/releases"><img alt="GitHub 累计下载量" src="https://img.shields.io/github/downloads/CGodX/CCopy/total?style=for-the-badge&amp;labelColor=252B38&amp;color=blue" /></a>
+    <a href="https://github.com/CGodX/CCopy/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/CGodX/CCopy?style=for-the-badge&amp;labelColor=252B38&amp;color=986204" /></a>
+    <a href="https://github.com/CGodX/CCopy/forks"><img alt="GitHub Forks" src="https://img.shields.io/github/forks/CGodX/CCopy?style=for-the-badge&amp;labelColor=252B38&amp;color=087864" /></a>
+  </p>
+  <p>
+    <a href="https://cgodx.github.io/CCopy/">官网</a> ·
+    <a href="https://cgodx.github.io/CCopy/#playground">在线体验</a> ·
+    <a href="https://github.com/CGodX/CCopy/releases/latest">下载最新版</a> ·
+    <a href="https://gitee.com/ccgod/CCopy/releases">Gitee 镜像</a> ·
+    <a href="https://github.com/CGodX/CCopy/issues">问题反馈</a>
+  </p>
+</div>
 
 <p align="center">
   <b>简体中文</b> |
@@ -12,33 +30,70 @@
   <a href="./docs/i18n/README.ru.md">Русский</a>
 </p>
 
-剪贴板历史记录工具，使用 Rust + Slint 开发。
+## 下载与安装
 
-- 官网：https://cgodx.github.io/CCopy/
-- GitHub：https://github.com/CGodX/CCopy
-- Gitee：https://gitee.com/ccgod/CCopy
+从 [GitHub Releases](https://github.com/CGodX/CCopy/releases/latest) 或 [Gitee 发行版](https://gitee.com/ccgod/CCopy/releases) 选择对应的安装包。上方下载量统计 GitHub 所有发行版的附件下载次数，不含 Gitee 镜像。
 
-## v0.5.0
+| 系统 | 安装包 | 安装后 |
+| --- | --- | --- |
+| Windows 10 / 11（x64） | 运行 `*-setup.exe` | 从系统托盘打开设置 |
+| macOS（Apple 芯片） | 打开 `*.dmg`，将 CCopy 拖到「应用程序」 | 从菜单栏打开设置，Dock 中不显示图标 |
+
+> macOS 版使用临时签名（Ad-hoc），未经 Apple 公证，首次打开时系统可能会拦截。
+
+## 功能特性
+
+| 场景 | 操作 |
+| --- | --- |
+| 找回刚复制的内容 | 按文本、图片或文件筛选，输入关键词搜索。截图和图片文件可直接预览。 |
+| 保存常用片段 | 按 `F2` 添加备注。搜索优先显示备注匹配的记录，自动清理会跳过带备注的内容。 |
+| 连续粘贴多条记录 | 点击标题栏的图钉固定面板。Windows 下，面板可在光标附近弹出。 |
+| 管理本地历史 | 记录保存在本机 SQLite 数据库中。可在设置里查看分类统计、调整清理规则和全局快捷键。 |
+| 跨设备使用 | 可选配 WebDAV，同步全部记录或只同步带备注的内容，图片可单独控制。 |
+| 多语言界面 | 内置 9 种常用语言，默认跟随系统语言，支持在设置页「通用 → 界面语言」中即时热切换。 |
+
+## 截图展示
+
+截图中的剪贴板记录和统计数字均为演示数据。
+
+<img src="assets/main.png" alt="CCopy 主界面，展示文本备注、图片预览和文件记录" width="500" />
+
+<img src="assets/settings.png" alt="CCopy 通用设置和历史记录统计" width="575" />
+
+## 快捷键
+
+| 快捷键 | 操作 |
+|---|---|
+| `Alt + V` | 唤起面板（macOS 为 `Option + V`，可在设置中修改） |
+| `↑` / `↓` | 在列表中上下切换选中项 |
+| `Alt + ←` / `Alt + →` | 切换分类筛选 |
+| `Enter` | 恢复选中项。Windows 自动粘贴到原窗口，macOS 请在目标窗口按 `⌘ + V` |
+| `F2` | 编辑当前记录的备注 |
+| `Esc` | 关闭面板 |
+
+## 更新记录
+
+### v0.5.0
 
 - 新增完整国际化（i18n）能力：内置 9 种高频语言（简体中文、English、繁體中文、日本語、한국어、Español、Français、Deutsch、Русский），应用默认跟随系统语言，未命中时回退 English。
 - 支持运行时即时热切换：在设置页「通用 → 界面语言」切换后，主面板、设置窗口、分类栏、列表标签与系统托盘菜单立即生效，无需重启。
 - 官网（GitHub Pages）同步支持 9 语言自动检测与顶栏切换器，新增 `README.en.md` 及 `docs/i18n/` 多语言文档（根目录 `README.md` 保持默认简体中文）。
 - 同步更新应用与托盘图标资源。
 
-## v0.4.11
+### v0.4.11
 
 - 更新应用图标。macOS Finder 和菜单栏共用弧形 C 字标，菜单栏图标随系统切换明暗。
 - macOS 隐藏 Dock 图标，可从菜单栏打开设置。应用和 DMG 使用临时签名（Ad-hoc），打包后会挂载 DMG 校验应用签名。
 - macOS 版本未经 Apple 公证，首次打开时系统可能会拦截。
 
-## v0.4.10
+### v0.4.10
 
 - 主面板视觉重构与紧凑卡片布局：按内容行数自适应卡片高度（单行紧凑、多行最多 3 行自动省略并加设内层裁切防异体字溢出），图片/图片文件采用 `560px` 高清全宽缩略图与左上角悬浮信息胶囊，悬停操作胶囊浮动不挤压文字。
 - 支持图片文件缩略图预览：复制 `.png`/`.jpg`/`.webp`/`.bmp`/`.gif` 等图片文件时自动生成并缓存缩略图，源文件清理后仍可回显缓存预览。
 - 长列表滚动稳定性升级：Slint 实时回传卡片真实排版高度消除长列表累积 `Y` 坐标漂移，配合可视区优先插队队列与双阈值迟滞释放，彻底消除列表靠后位置图片消失或闪烁的问题。
 - 剪贴板乱码实时拦截与库表自愈：识别并逆向还原外部软件将 UTF-8 `CF_HTML`/`RTF` 误写入 UTF-16LE 产生的双字节错位乱码（如 `敖獲潩...〰〰〰`），自动提取正文或清理空包装垃圾记录，启动时自动修复历史库。
 
-## v0.4.9
+### v0.4.9
 
 - 修复循环复制：新增系统剪贴板序号 + 像素抽样指纹 + 写入窗口多层防回环守卫，先探测格式避免触发延迟渲染死循环，原格式写回 HTML/RTF，并过滤自身/托盘窗口与残留修饰键。
 - 修复连续截图丢失：剪贴板监听拆分为毫秒级内存抓取与后台编码落盘双阶段，增加 `OpenClipboard` 争抢退避重试，位图优先于临时路径，修复空文件列表早退与文本缩进裁剪。
@@ -46,32 +101,11 @@
 - 修复启动去重误删带备注记录、搜索反斜杠未转义、WebDAV 同步 `ETag` 增量缓存、后台下载同步图片、清空备注多端同步及搜索框 `Del` 误删问题。
 - 新增 GitHub Pages 官网（含更新记录与双源下载）并在设置页「关于」中新增官网与 GitHub 入口。
 
-## v0.4.8
+### v0.4.8
 
 - 降低图片历史浏览的内存开销：列表虚拟化，仅保留可视区域附近的缩略图，隐藏面板后释放模型中的图片引用。
 - 已有合格缩略图时直接读取 PNG 尺寸信息，避免重复解码完整原图。
 - 缩略图后台任务使用单工作线程，搜索和分类重载时淘汰旧任务，翻页时保留前页任务。
-
-## 功能特性
-
-- 📝 **文本历史** - 自动记录所有复制的文本内容
-- 🖼️ **图片预览** - 支持图片复制，列表内联缩略图预览（异步加载不卡顿）
-- 📁 **文件记录** - 记录复制的文件路径，显示文件名列表与类型标签
-- 🔍 **搜索过滤** - 支持关键词搜索历史记录，备注匹配优先显示
-- 🏷️ **分类筛选** - 按「全部/文本/图片/文件」快速筛选
-- ⌨️ **键盘导航** - 全快捷键操作，无需鼠标
-- 🔥 **热重载** - 开发模式下修改 UI 无需重启程序
-- 📦 **持久化存储** - 使用 SQLite 保存历史记录，重启不丢失
-- 🎯 **光标定位** - Windows 下自动在光标附近弹出窗口
-- ⚙️ **设置页** - 可视化配置开机自启、全局热键、自动清理规则
-- 📊 **统计面板** - 设置页展示总条数及各分类、备注条数统计
-- 🚀 **开机自启** - 支持系统开机自动启动
-- 🔄 **更新检查** - 自动检查最新版本（优先 Gitee，失败降级 GitHub，国内访问更顺畅）
-- 🗑️ **托盘菜单** - 系统托盘快捷操作
-- 📌 **备注标记** - 为任意记录添加备注，有备注的记录不会被自动清理
-- 📌 **窗口固钉** - 固钉模式下窗口保持显示，不自动隐藏
-- ☁️ **WebDAV 同步** - 支持多设备间剪贴板历史同步（坚果云等标准 WebDAV 服务）
-- 🌐 **多语言国际化** - 内置 9 种常用语言，默认跟随系统语言，支持设置页即时热切换
 
 ## 同步功能
 
@@ -113,35 +147,6 @@
 - Gitee：https://gitee.com/ccgod/CCopy
 
 代码 push 后自动镜像到 Gitee；Release 制品构建完成后自动同步上传到 Gitee Release。应用内更新检查优先走 Gitee，失败降级 GitHub。
-
-## 截图展示
-
-截图中的剪贴板记录和统计数字均为演示数据。
-
-<img src="assets/main.png" alt="CCopy 主界面，展示文本备注、图片预览和文件记录" width="500" />
-
-<img src="assets/settings.png" alt="CCopy 通用设置和历史记录统计" width="575" />
-
-## 快捷键
-
-| 快捷键 | 操作 |
-|---|---|
-| `Alt + V` | 唤起面板（全局快捷键，可在设置中修改） |
-| `↑` / `↓` | 在列表中上下切换选中项 |
-| `Alt + ←` / `Alt + →` | 切换分类筛选 |
-| `Enter` | 选中当前项并粘贴到原窗口 |
-| `Esc` | 关闭面板 |
-
-## 使用说明
-
-1. 复制任意内容（文本、图片、文件）都会自动记录
-2. 按下 `Alt + V` 唤起历史面板
-3. 使用方向键上下选择，或直接点击项目
-4. 按下回车自动粘贴到之前的编辑器
-5. 点击项目右侧 × 删除记录
-6. 点击项目右侧备注图标可为记录添加备注，有备注的记录不会被自动清理
-7. 点击标题栏固钉图标可固定窗口，固定后窗口不自动隐藏
-8. 在设置页可配置开机自启、全局热键、自动清理规则，并查看记录统计
 
 ## 依赖
 
@@ -196,10 +201,12 @@ CCopy/
 │   ├── hotkey.rs             # 全局热键
 │   ├── autostart.rs          # 开机自启
 │   ├── settings.rs           # 设置管理
+│   ├── sync/                # WebDAV 同步
 │   ├── updater.rs            # 更新检查
 │   ├── tray.rs               # 系统托盘
 │   ├── drag.rs               # 窗口拖动
 │   └── common.rs             # 公共工具
+├── docs/                    # GitHub Pages 官网
 ├── build.rs                  # Slint UI 编译脚本
 ├── packager/                 # 打包资源（图标、NSI 脚本）
 └── Cargo.toml

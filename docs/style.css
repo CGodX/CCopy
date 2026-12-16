@@ -289,8 +289,8 @@ kbd {
 
 .hero-title {
   margin: 0 0 20px;
-  font-size: clamp(40px, 5vw, 58px);
-  line-height: 1.08;
+  font-size: clamp(28px, 8.5vw, 54px);
+  line-height: 1.34;
   letter-spacing: -0.035em;
   font-weight: 800;
 }
@@ -299,11 +299,16 @@ kbd {
   display: block;
 }
 
-.gradient-text {
-  background: linear-gradient(100deg, #ffffff 10%, #5ac8fa 55%, #007aff 95%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.hero-title kbd {
+  font: 700 0.73em/1.15 var(--sans);
+  letter-spacing: 0;
+  padding: 0.06em 0.3em;
+  vertical-align: 0.07em;
+  color: white;
+  background: linear-gradient(#288aff, #095ecd);
+  border: 1px solid #72bdff;
+  border-radius: 0.24em;
+  box-shadow: 0 0.1em #073c91;
 }
 
 .hero-desc {
@@ -321,24 +326,41 @@ kbd {
 }
 
 .metrics-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  display: flex;
+  gap: clamp(14px, 4vw, 48px);
   padding-top: 22px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--border);
 }
 
-.metric-item strong {
-  display: block;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text);
+.metrics-row a {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
 }
 
-.metric-item span {
+.metrics-row svg {
+  width: 18px;
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.metrics-row strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics-row span {
+  grid-column: 1 / -1;
   font-size: 12px;
-  color: var(--dim);
+  color: var(--muted);
+}
+
+.metrics-row a:hover span {
+  color: var(--cyan);
 }
 
 /* 3D Hero Stage */
@@ -355,7 +377,7 @@ kbd {
 
 .stage-glow {
   position: absolute;
-  inset: -12%;
+  inset: -12% 0;
   background: radial-gradient(circle at 50% 45%, rgba(0, 122, 255, 0.28), rgba(90, 200, 250, 0.08) 45%, transparent 72%);
   filter: blur(30px);
   z-index: -1;
@@ -459,43 +481,6 @@ kbd {
   from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
 }
-
-/* Orbit Floating Chips */
-.orbit-chip {
-  position: absolute;
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 13px;
-  border-radius: 999px;
-  background: rgba(22, 24, 32, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(14px);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
-}
-
-.chip-1 { top: 26px; left: -24px; transform: translateZ(36px); animation: float-y 5s ease-in-out infinite; }
-.chip-2 { bottom: 64px; left: -28px; transform: translateZ(46px); animation: float-y 6s ease-in-out infinite 1.2s; }
-.chip-3 { top: 44%; right: -22px; transform: translateZ(40px); animation: float-y 5.5s ease-in-out infinite 0.6s; }
-
-@keyframes float-y {
-  0%, 100% { margin-top: 0px; }
-  50% { margin-top: -8px; }
-}
-
-.chip-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-.chip-dot.blue { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
-.chip-dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
-.chip-dot.cyan { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 
 /* Sections & Reveal */
 .section {
@@ -1132,14 +1117,14 @@ button:focus-visible {
     grid-column: span 2;
   }
 
-  .orbit-chip {
+  .nav {
     display: none;
   }
 }
 
 @media (max-width: 640px) {
-  .nav,
-  .brand-tag {
+  .brand-tag,
+  .topbar-actions .btn-ghost:first-child {
     display: none;
   }
 
@@ -1156,6 +1141,32 @@ button:focus-visible {
     gap: 10px;
   }
 
+  .hero {
+    padding: 36px 0 48px;
+  }
+
+  .panel-box,
+  .download-card {
+    padding: 16px;
+  }
+
+  .hero-cta {
+    gap: 10px;
+  }
+
+  .hero-cta .btn-lg {
+    padding: 12px 16px;
+  }
+
+  .metrics-row {
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .container {
+    padding: 0 16px;
+  }
+
   .footer-inner {
     flex-direction: column;
     align-items: flex-start;
@@ -1169,7 +1180,6 @@ button:focus-visible {
     transition: none;
   }
   .btn-shine,
-  .orbit-chip,
   .pulse-dot,
   .cursor-caret {
     animation: none;
