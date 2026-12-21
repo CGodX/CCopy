@@ -68,6 +68,7 @@
   "settings.sync.apply": "적용",
   "settings.sync.test_connection": "연결 테스트",
   "settings.sync.sync_now": "지금 동기화",
+  "toast.autostart_failed": "자동 시작 설정을 변경할 수 없습니다",
   "toast.config_saved": "설정이 저장되었습니다",
   "toast.sync_disabled": "동기화가 비활성화되었습니다",
   "toast.fill_webdav_credentials": "WebDAV 주소와 사용자 이름을 입력하세요",

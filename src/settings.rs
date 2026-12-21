@@ -224,6 +224,9 @@ pub fn open(
             };
             if ok {
                 w.set_autostart_enabled(next);
+            } else {
+                w.set_autostart_enabled(crate::autostart::is_enabled());
+                show_toast(&w, &crate::i18n::t("toast.autostart_failed"), "error");
             }
         }
     });

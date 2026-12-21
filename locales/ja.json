@@ -68,6 +68,7 @@
   "settings.sync.apply": "適用",
   "settings.sync.test_connection": "接続テスト",
   "settings.sync.sync_now": "今すぐ同期",
+  "toast.autostart_failed": "自動起動の設定を変更できませんでした",
   "toast.config_saved": "設定を保存しました",
   "toast.sync_disabled": "同期を無効にしました",
   "toast.fill_webdav_credentials": "WebDAV URL とユーザー名を入力してください",

@@ -68,6 +68,7 @@
   "settings.sync.apply": "Anwenden",
   "settings.sync.test_connection": "Verbindung testen",
   "settings.sync.sync_now": "Jetzt syncen",
+  "toast.autostart_failed": "Autostart konnte nicht geändert werden",
   "toast.config_saved": "Konfiguration gespeichert",
   "toast.sync_disabled": "Sync deaktiviert",
   "toast.fill_webdav_credentials": "Bitte WebDAV-URL und Benutzername angeben",
