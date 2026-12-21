@@ -68,6 +68,7 @@
   "settings.sync.apply": "Apply",
   "settings.sync.test_connection": "Test Connection",
   "settings.sync.sync_now": "Sync Now",
+  "toast.autostart_failed": "Could not change launch at login",
   "toast.config_saved": "Configuration saved",
   "toast.sync_disabled": "Sync disabled",
   "toast.fill_webdav_credentials": "Please enter WebDAV URL and username",

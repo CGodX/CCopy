@@ -1,4 +1,4 @@
-//! 开机自启：通过注册表 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 实现
+//! 登录自启：Windows 使用 Run 注册表，macOS 使用用户 LaunchAgent。
 
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Registry::{
@@ -60,7 +60,7 @@ pub fn is_enabled() -> bool {
     status == 0
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn is_enabled() -> bool {
     false
 }
@@ -92,7 +92,7 @@ pub fn enable() -> bool {
     status == 0
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn enable() -> bool {
     false
 }
@@ -109,7 +109,53 @@ pub fn disable() -> bool {
     status == 0
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn disable() -> bool {
     false
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::{disable, enable, is_enabled};
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::{env, fs, io, path::PathBuf};
+
+    fn agent() -> io::Result<PathBuf> {
+        let home = env::home_dir().ok_or(io::ErrorKind::NotFound)?;
+        Ok(home.join("Library/LaunchAgents/com.ccopy.app.plist"))
+    }
+
+    pub fn is_enabled() -> bool {
+        agent().is_ok_and(|path| path.is_file())
+    }
+
+    fn install() -> io::Result<()> {
+        let path = agent()?;
+        let exe = env::current_exe()?;
+        let program = exe.to_str().ok_or(io::ErrorKind::InvalidData)?
+            .replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let plist = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>Label</key><string>com.ccopy.app</string>
+    <key>ProgramArguments</key><array><string>{program}</string></array>
+    <key>RunAtLoad</key><true/>
+</dict></plist>"#);
+        fs::create_dir_all(path.parent().unwrap())?;
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, plist)?;
+        fs::rename(tmp, path)
+    }
+
+    pub fn enable() -> bool {
+        install().is_ok()
+    }
+
+    pub fn disable() -> bool {
+        match agent().and_then(fs::remove_file) {
+            Ok(()) => true,
+            Err(err) => err.kind() == io::ErrorKind::NotFound,
+        }
+    }
 }

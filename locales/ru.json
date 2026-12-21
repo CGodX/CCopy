@@ -68,6 +68,7 @@
   "settings.sync.apply": "Применить",
   "settings.sync.test_connection": "Тест связи",
   "settings.sync.sync_now": "Синхр. сейчас",
+  "toast.autostart_failed": "Не удалось изменить автозапуск",
   "toast.config_saved": "Настройки сохранены",
   "toast.sync_disabled": "Синхронизация отключена",
   "toast.fill_webdav_credentials": "Укажите адрес WebDAV и логин",
